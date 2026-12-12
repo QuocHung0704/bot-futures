@@ -1,0 +1,3 @@
+# Giữ LF cho mọi file văn bản (code chạy trên Docker/VPS Linux)
+* text=auto eol=lf
+*.png binary
