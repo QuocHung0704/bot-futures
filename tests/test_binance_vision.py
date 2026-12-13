@@ -156,3 +156,18 @@ def test_parse_funding() -> None:
     assert rows[0]["funding_time"].isoformat() == "2024-12-01T00:00:00+00:00"
     assert rows[0]["funding_rate"] == 0.00015901 and rows[0]["mark_price"] == 96462.19
     assert rows[1]["mark_price"] is None
+
+
+async def test_get_with_retry_retries_raw_oserror(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bv.asyncio, "sleep", _no_sleep)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError(121, "The semaphore timeout period has expired")
+        return httpx.Response(200, content=b"ok")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        resp = await bv.get_with_retry(client, "https://example.test/f.zip")
+    assert resp.status_code == 200 and calls["n"] == 2

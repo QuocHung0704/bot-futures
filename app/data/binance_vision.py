@@ -55,7 +55,7 @@ async def get_with_retry(
     for attempt in range(1, RETRY_ATTEMPTS + 1):
         try:
             resp = await client.get(url, params=params)
-        except httpx.TransportError as e:
+        except (httpx.TransportError, OSError) as e:  # OSError: lỗi socket Windows chưa bọc
             if attempt == RETRY_ATTEMPTS:
                 raise
             logger.debug("Thử lại {} ({}/{}): {}", url, attempt, RETRY_ATTEMPTS, type(e).__name__)

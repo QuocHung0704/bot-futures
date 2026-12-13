@@ -79,10 +79,15 @@ async def download_symbol_tf(
 
     `refresh_flow=True`: tháng "thiếu" = thiếu dữ liệu dòng tiền (tải lại để điền cột mới).
     """
-    async with sem:
-        months = [m for m in await bv.list_months(client, symbol, tf) if start <= m <= end]
-    async with session_scope() as s:
-        have = await repo.candle_month_counts(s, symbol, tf, require_flow=refresh_flow)
+    try:
+        async with sem:
+            months = [m for m in await bv.list_months(client, symbol, tf) if start <= m <= end]
+        async with session_scope() as s:
+            have = await repo.candle_month_counts(s, symbol, tf, require_flow=refresh_flow)
+    except Exception as e:  # noqa: BLE001 — lỗi mạng/DB của một cặp không dừng cả lượt
+        progress.errors.append(f"{symbol} {tf} (danh sách tháng): {type(e).__name__}: {e}")
+        logger.warning("Lỗi lấy danh sách tháng {} {}: {}: {}", symbol, tf, type(e).__name__, e)
+        return
     todo = [m for m in months if have.get(m, 0) < expected_candles(m, tf) * COMPLETE_RATIO]
     progress.total += len(todo)
     for month in todo:
@@ -122,7 +127,12 @@ async def download_many(
         # Chia lô để không mở quá nhiều kết nối DB cùng lúc.
         batch = settings.data.download_concurrency * 4
         for i in range(0, len(tasks), batch):
-            await asyncio.gather(*tasks[i : i + batch])
+            # return_exceptions: một task lỗi không làm thoát khối `async with client`
+            # (đóng client) trong khi các task khác của lô vẫn đang tải.
+            for res in await asyncio.gather(*tasks[i : i + batch], return_exceptions=True):
+                if isinstance(res, BaseException):
+                    progress.errors.append(f"{type(res).__name__}: {res}")
+                    logger.warning("Task tải lỗi: {}: {}", type(res).__name__, res)
     return progress
 
 
