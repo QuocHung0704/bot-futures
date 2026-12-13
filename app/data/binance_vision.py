@@ -4,6 +4,7 @@
 - Danh sách symbol (gồm cả cặp đã delist) lấy qua S3 listing, phân trang bằng NextMarker.
 """
 
+import asyncio
 import hashlib
 import io
 import re
@@ -37,6 +38,34 @@ def parse_listing(xml_text: str) -> tuple[list[str], list[str], str | None]:
     return prefixes, keys, next_marker
 
 
+RETRY_ATTEMPTS = 4
+RETRY_STATUS = {429, 500, 502, 503, 504}
+
+
+async def get_with_retry(
+    client: httpx.AsyncClient, url: str, params: dict[str, str] | None = None
+) -> httpx.Response:
+    """GET có thử lại (lỗi mạng/timeout, 429, 5xx), chờ tăng dần 1s, 2s, 4s.
+
+    Trả về response cuối cùng (kể cả 404) để nơi gọi tự xử lý mã trạng thái.
+    """
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            resp = await client.get(url, params=params)
+        except httpx.TransportError as e:
+            if attempt == RETRY_ATTEMPTS:
+                raise
+            logger.debug("Thử lại {} ({}/{}): {}", url, attempt, RETRY_ATTEMPTS, type(e).__name__)
+        else:
+            if resp.status_code not in RETRY_STATUS or attempt == RETRY_ATTEMPTS:
+                return resp
+            logger.debug(
+                "Thử lại {} ({}/{}): HTTP {}", url, attempt, RETRY_ATTEMPTS, resp.status_code
+            )
+        await asyncio.sleep(2 ** (attempt - 1))
+    raise AssertionError("unreachable")
+
+
 async def _list_all(client: httpx.AsyncClient, prefix: str) -> tuple[list[str], list[str]]:
     prefixes: list[str] = []
     keys: list[str] = []
@@ -45,7 +74,7 @@ async def _list_all(client: httpx.AsyncClient, prefix: str) -> tuple[list[str], 
         params = {"prefix": prefix, "delimiter": "/"}
         if marker:
             params["marker"] = marker
-        resp = await client.get(LIST_URL, params=params)
+        resp = await get_with_retry(client, LIST_URL, params=params)
         resp.raise_for_status()
         p, k, marker = parse_listing(resp.text)
         prefixes += p
@@ -87,12 +116,12 @@ async def download_month(
 ) -> bytes | None:
     """Tải zip của một tháng và kiểm tra sha256. Trả None nếu không có file (404)."""
     url = month_url(symbol, tf, month)
-    resp = await client.get(url)
+    resp = await get_with_retry(client, url)
     if resp.status_code == 404:
         return None
     resp.raise_for_status()
     data = resp.content
-    chk = await client.get(url + ".CHECKSUM")
+    chk = await get_with_retry(client, url + ".CHECKSUM")
     if chk.status_code == 200:
         expected = chk.text.split()[0].strip().lower()
         actual = hashlib.sha256(data).hexdigest()
