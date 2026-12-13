@@ -1,0 +1,93 @@
+"""Ghép các thành phần chạy thật: WebSocket → MarketState → Signal Engine / Position Monitor."""
+
+from datetime import datetime
+
+import pandas as pd
+from loguru import logger
+
+from app.config import Settings
+from app.data.exchange import create_exchange
+from app.data.stream import BinanceStream, ClosedKline
+from app.data.timeframes import tf_delta, utcnow
+from app.data.universe import refresh_live_universe
+from app.live.market import MarketState
+from app.notify import Notifier
+from app.signals.engine import BTC, SignalEngine
+from app.signals.monitor import PositionMonitor
+from app.storage import repositories as repo
+from app.storage.db import session_scope
+from app.storage.enums import Timeframe
+
+
+class LiveApp:
+    def __init__(self, settings: Settings, notifier: Notifier) -> None:
+        self.settings = settings
+        self.notifier = notifier
+        self.started_at: datetime = utcnow()
+        self.ex = create_exchange()
+        self.market = MarketState(settings, self.ex)
+        self.monitor = PositionMonitor(settings, notifier)
+        self.engine = SignalEngine(lambda: self.settings, self.market, self.monitor, notifier)
+        self.stream: BinanceStream | None = None
+
+    async def _universe(self) -> list[str]:
+        async with session_scope() as s:
+            symbols = await repo.universe_symbols(s)
+        return symbols or await refresh_live_universe(self.ex)
+
+    def _watch_list(self) -> list[str]:
+        return sorted(self.engine.universe | {BTC} | self.monitor.symbols())
+
+    async def start(self) -> None:
+        await self.monitor.load()
+        self.engine.set_universe(await self._universe())
+        await self.market.load(self._watch_list())
+        live = self.settings.live
+        self.stream = BinanceStream(
+            self.market.symbols(), self.on_kline, self.monitor.on_marks, self.on_reconnect,
+            url=live.ws_url, max_backoff=live.ws_max_backoff_s, silence_s=live.ws_silence_s,
+        )  # fmt: skip
+        self.stream.start()
+        logger.info(
+            "Live: theo dõi {} cặp ({} trong universe), {} lệnh đang mở",
+            len(self.market.symbols()), len(self.engine.universe), len(self.monitor.trades),
+        )  # fmt: skip
+
+    async def refresh_universe(self) -> None:
+        """Gọi hằng ngày sau khi cập nhật bảng symbols: đổi danh sách quét + WebSocket."""
+        self.engine.set_universe(await self._universe())
+        watch = self._watch_list()
+        await self.market.load(watch)
+        self.market.drop([s for s in self.market.symbols() if s not in watch])
+        if self.stream:
+            self.stream.set_symbols(self.market.symbols())
+
+    async def on_kline(self, k: ClosedKline) -> None:
+        if k.interval != Timeframe.M15.value:
+            return
+        await self.market.add_closed_15m(k.symbol, k.as_row())
+        close_time = k.open_time + tf_delta(Timeframe.M15)
+        expected = len(self.stream.symbols) if self.stream else 1
+        await self.engine.on_candle(k.symbol, close_time, expected)
+
+    async def on_reconnect(self) -> None:
+        await self.notifier.system_alert("WebSocket vừa kết nối lại — đang bù nến thiếu")
+        await self.market.backfill_all()
+
+    async def stop(self) -> None:
+        if self.stream:
+            await self.stream.stop()
+        await self.ex.close()
+
+    def status(self) -> dict:
+        s = self.stream
+        last = self.market.last_open_time(BTC)
+        return {
+            "uptime": utcnow() - self.started_at,
+            "ws_connected": bool(s and s.connected),
+            "symbols": len(self.market.symbols()),
+            "universe": len(self.engine.universe),
+            "open_trades": len(self.monitor.trades),
+            "last_candle_close": None if last is None else last + pd.Timedelta(minutes=15),
+            "paused": self.engine.paused,
+        }

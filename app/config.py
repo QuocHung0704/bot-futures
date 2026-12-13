@@ -254,6 +254,25 @@ class ExitsCfg(BaseModel):
     cut_1h_swing: bool = True  # nến 1H đóng dưới swing 1H tạo setup
 
 
+class LiveCfg(BaseModel):
+    """Chạy realtime: WebSocket, số nến giữ trong RAM (đủ warmup EMA200 mỗi khung)."""
+
+    # Stream thị trường futures (URL cũ .../stream kết nối được nhưng không gửi dữ liệu)
+    ws_url: str = "wss://fstream.binance.com/market/stream"
+    ws_silence_s: float = 30  # không nhận tin nào trong N giây → coi như hỏng, kết nối lại
+    ws_max_backoff_s: float = 60
+    bars_15m: int = 700
+    bars_1h: int = 500
+    bars_4h: int = 450
+    bars_1d: int = 260
+    batch_wait_s: float = 10  # chờ nến các cặp cùng mốc đóng trước khi xét tín hiệu
+
+
+class BotCfg(BaseModel):
+    # Paper trading: mọi tin tín hiệu có nhãn THỬ NGHIỆM. Tắt khi strategy đã qua cổng GĐ1.
+    paper_mode: bool = True
+
+
 class BacktestCfg(BaseModel):
     structure_exits: bool = True  # cắt lệnh khi phá cấu trúc (SPEC §8) như khi chạy thật
     walk_forward_split: float = 0.7  # 70% đầu in-sample, 30% sau out-of-sample
@@ -298,6 +317,8 @@ class Settings(BaseSettings):
     costs: CostsCfg = CostsCfg()
     data: DataCfg = DataCfg()
     exits: ExitsCfg = ExitsCfg()
+    live: LiveCfg = LiveCfg()
+    bot: BotCfg = BotCfg()
     backtest: BacktestCfg = BacktestCfg()
 
     # Giá trị theo chế độ hiện tại

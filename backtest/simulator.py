@@ -1,5 +1,8 @@
 """Mô phỏng vòng đời một lệnh trên nến 15m (hàm thuần, không I/O).
 
+Logic vòng đời nằm ở `app/signals/lifecycle.py` (dùng chung với live); file này chỉ đưa
+nến vào lõi đó và tính kết quả.
+
 Quy ước (SPEC §6–§8, §14):
 - Chỉ dùng nến SAU thời điểm tín hiệu (nến trigger đã đóng).
 - PENDING: LONG đặt mua giới hạn ở cận trên vùng entry → khớp khi low ≤ entry_high, giá khớp
@@ -26,7 +29,8 @@ import numpy as np
 import pandas as pd
 
 from app.config import Settings
-from app.storage.enums import Mode, Side, SignalState
+from app.signals.lifecycle import TradeState
+from app.storage.enums import Side, SignalState
 from app.strategies.base import SignalCandidate
 
 NS_15M = 15 * 60 * 10**9
@@ -110,12 +114,8 @@ def _funding_count(fill_ns: int, exit_ns: int) -> int:
 def simulate_trade(
     c: SignalCandidate, bars: Bars, settings: Settings, slippage_pct: float
 ) -> TradeResult:
-    s = 1 if c.side is Side.LONG else -1
-    L = c.levels
-    risk = L.risk
-    slip = slippage_pct / 100
-    taker = settings.costs.taker_pct / 100
-    tp = settings.tp_profile
+    """Chạy `TradeState` (lõi dùng chung với live) qua các nến 15m sau tín hiệu."""
+    st = TradeState(c.side, c.levels, settings, c.expires_at, slippage_pct)
     res = TradeResult(
         symbol=c.symbol,
         side=c.side.value,
@@ -125,132 +125,60 @@ def simulate_trade(
         grade=c.grade.value,
         signal_time=c.signal_time,
         state=SignalState.PENDING.value,
-        risk_atr=risk / c.atr if c.atr else 0.0,
+        risk_atr=c.levels.risk / c.atr if c.atr else 0.0,
     )
     n = len(bars.t)
-    i = bars.index_after(c.signal_time)
-    expiry_ns = pd.Timestamp(c.expires_at).value
-
-    # --- PENDING -------------------------------------------------------------
-    fill_px = None
-    while i < n and bars.t[i] < expiry_ns:
-        o, h, lo, cl = bars.open[i], bars.high[i], bars.low[i], bars.close[i]
-        if s > 0 and lo <= L.entry_high:
-            fill_px = min(o, L.entry_high)
-        elif s < 0 and h >= L.entry_low:
-            fill_px = max(o, L.entry_low)
-        if fill_px is not None:
-            break
-        if s * (cl - L.invalidation_level) < 0:
-            res.state = SignalState.CANCELLED.value
-            res.exit_time = _ts(bars.t[i] + NS_15M)
-            return res
-        i += 1
-    if fill_px is None:
-        res.state = SignalState.EXPIRED.value if i < n else SignalState.PENDING.value
-        res.exit_time = c.expires_at
-        return res
-
-    fill = fill_px * (1 + s * slip)  # trượt giá bất lợi
-    fill_idx = i
-    res.fill_time = _ts(bars.t[i])
-    res.fill_price = fill
-    res.state = SignalState.ACTIVE.value
-
-    # --- ACTIVE --------------------------------------------------------------
-    stop = L.sl
-    stage = 0  # 0: chưa TP1, 1: đã TP1, 2: đã TP2
-    remaining = 1.0
-    # Đáy (LONG) / đỉnh (SHORT) swing 15m gần nhất có pivot nằm SAU nến khớp
-    swings = bars.swing_low_15m if s > 0 else bars.swing_high_15m
+    swings = bars.swing_low_15m if c.side is Side.LONG else bars.swing_high_15m
     k = settings.indicators.swing_fractal
-    recent_swing = np.nan
-    exit_idx = n - 1
+    fill_idx: int | None = None
+    exit_idx: int | None = None
 
-    def close_part(frac: float, price: float) -> None:
-        nonlocal remaining
-        frac = min(frac, remaining)
-        if frac > 1e-12:
-            res.exits.append((frac, price * (1 - s * slip)))
-            remaining -= frac
-
-    for i in range(fill_idx, n):
-        o, h, lo, cl = bars.open[i], bars.high[i], bars.low[i], bars.close[i]
-        adverse, favorable = (lo, h) if s > 0 else (h, lo)
-
-        # 1) Stop loss / hoà vốn trước
-        if s * (adverse - stop) <= 0:
-            px = min(o, stop) if s > 0 else max(o, stop)  # mở cửa vượt SL → khớp ở giá mở
-            close_part(remaining, px)
-            res.state = SignalState.STOPPED.value
+    for i in range(bars.index_after(c.signal_time), n):
+        close_ns = int(bars.t[i]) + NS_15M
+        for ev in st.on_prices(bars.open[i], bars.high[i], bars.low[i], _ts(bars.t[i])):
+            if ev.kind == "fill":
+                fill_idx = i
+        if not st.is_open:
             exit_idx = i
             break
-        if i == fill_idx:
-            continue
-        # Swing mới xác nhận ở nến i có pivot tại i − k; chỉ tính nếu pivot sau nến khớp
+        if fill_idx == i:
+            continue  # nến khớp: chỉ xét SL
+        new_swing = None
         if (
-            swings is not None
+            fill_idx is not None
+            and swings is not None
             and i - k > fill_idx
             and swings[i] == swings[i]
-            and (swings[i] != swings[i - 1])
+            and swings[i] != swings[i - 1]
         ):
-            recent_swing = swings[i]
-
-        # 2) Chốt lời theo bậc
-        if stage == 0 and s * (favorable - L.tp1) >= 0:
-            close_part(tp.tp1_close, L.tp1)
-            res.tp1_hit = True
-            stage = 1
-            be_fee = 2 * taker * fill if settings.mode is Mode.HIGH_WINRATE else 0.0
-            stop = fill + s * be_fee
-        if stage == 1 and s * (favorable - L.tp2) >= 0:
-            close_part(tp.tp2_close or 0.0, L.tp2)
-            res.tp2_hit = True
-            stage = 2
-        if stage == 2 and L.tp3 is not None and s * (favorable - L.tp3) >= 0:
-            close_part(remaining, L.tp3)
-            res.state = SignalState.CLOSED.value
-            exit_idx = i
-            break
-        if remaining <= 1e-12:
-            res.state = SignalState.CLOSED.value
+            new_swing = float(swings[i])
+        st.on_close_15m(bars.close[i], _ts(close_ns), bars.ema_fast_1h[i], new_swing)
+        if st.is_open and fill_idx is not None and close_ns % NS_1H == 0:
+            st.on_close_1h(bars.close_1h[i], bars.ema_fast_1h[i], bars.ema_mid_1h[i], bars.close[i])
+        if not st.is_open:
             exit_idx = i
             break
 
-        # 3) Thoát theo giá đóng cửa
-        hour_close = (bars.t[i] + NS_15M) % NS_1H == 0
-        if stage == 2:
-            if hour_close and s * (bars.close_1h[i] - bars.ema_fast_1h[i]) < 0:
-                close_part(remaining, cl)
-                res.state = SignalState.CLOSED.value
-                exit_idx = i
-                break
-        elif settings.backtest.structure_exits:
-            ex = settings.exits
-            below_low = (
-                ex.cut_15m_swing
-                and s * (cl - recent_swing) < 0
-                and s * (cl - bars.ema_fast_1h[i]) < 0
-            )
-            broke_1h = hour_close and (
-                (ex.cut_1h_ema_mid and s * (bars.close_1h[i] - bars.ema_mid_1h[i]) < 0)
-                or (ex.cut_1h_swing and s * (bars.close_1h[i] - L.structure_level) < 0)
-            )
-            if below_low or broke_1h:
-                close_part(remaining, cl)
-                res.state = SignalState.CUT.value
-                exit_idx = i
-                break
-    else:
-        close_part(remaining, bars.close[n - 1])  # hết dữ liệu: đóng ở giá cuối, vẫn ACTIVE
+    res.state = st.state.value
+    res.tp1_hit, res.tp2_hit = st.stage >= 1, st.stage >= 2
+    if fill_idx is None:
+        if st.state is SignalState.CANCELLED and exit_idx is not None:
+            res.exit_time = _ts(int(bars.t[exit_idx]) + NS_15M)
+        else:
+            res.exit_time = c.expires_at
+        return res
 
-    # --- Kết quả theo R --------------------------------------------------------
-    exit_ns = bars.t[exit_idx] + NS_15M
+    if exit_idx is None:  # hết dữ liệu: đóng ở giá cuối, giữ trạng thái đang mở
+        st.close_all(bars.close[n - 1])
+        exit_idx = n - 1
+    exit_ns = int(bars.t[exit_idx]) + NS_15M
+    res.fill_time = _ts(bars.t[fill_idx])
+    res.fill_price = st.fill
     res.exit_time = _ts(exit_ns)
-    res.exit_price = res.exits[-1][1] if res.exits else None
-    res.gross_r = sum(f * s * (px - fill) for f, px in res.exits) / risk
-    res.fees_r = taker * (fill + sum(f * px for f, px in res.exits)) / risk
-    n_funding = _funding_count(bars.t[fill_idx], exit_ns)
-    res.funding_r = settings.costs.funding_pct_8h / 100 * fill * n_funding / risk
+    res.exits = list(st.exits)
+    res.exit_price = st.exits[-1][1] if st.exits else None
+    res.gross_r, res.fees_r, res.funding_r = st.costs_r(
+        _funding_count(int(bars.t[fill_idx]), exit_ns)
+    )
     res.result_r = res.gross_r - res.fees_r - res.funding_r
     return res
