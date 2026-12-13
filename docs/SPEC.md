@@ -488,6 +488,13 @@ timezone_display: Asia/Ho_Chi_Minh
 6. Kiểm tra độ bền: đổi EMA89 thành EMA80/EMA100 mà kết quả sụp đổ thì đang overfit; giữ ít tham số tối ưu.
 7. Paper trading 4–8 tuần với dữ liệu thật.
 
+Quy ước mô phỏng (code: `backtest/simulator.py`):
+- LONG đặt mua giới hạn ở cận trên vùng entry: khớp khi low ≤ entry_high, giá khớp = min(open, entry_high). Nến khớp chỉ xét SL.
+- Mỗi nến xét SL trước, rồi TP1 → TP2 → TP3; SL dời hoà vốn có hiệu lực từ nến sau. Sau TP2 phần còn lại thoát khi nến 1H đóng qua EMA nhanh 1H.
+- Cắt lệnh khi phá cấu trúc (trước TP2): nến 15m đóng dưới đáy thấp nhất kể từ khi khớp và dưới EMA nhanh 1H; hoặc nến 1H đóng dưới EMA giữa 1H / dưới swing tạo setup. Chưa mô phỏng luật BTC phá đáy và tin vĩ mô.
+- Chi phí: phí taker 0.05% cho mọi lần khớp, trượt giá bất lợi mỗi chiều, funding giả định 0.01%/8h (không có lịch sử funding).
+- high_winrate: TP2 chốt 30% (SPEC không ghi; tỉ lệ 50/30/20), phần còn lại trailing.
+
 | Chỉ số | Mức tham khảo |
 | --- | --- |
 | Expectancy sau phí | > +0.2R |
