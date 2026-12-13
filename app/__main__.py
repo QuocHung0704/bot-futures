@@ -22,6 +22,8 @@ from app.log import setup_logging
 from app.notify import LogNotifier
 from app.scheduler import create_scheduler
 from app.storage.db import get_engine
+from app.storage.enums import Timeframe
+from app.strategies.base import SignalCandidate
 
 
 async def run() -> None:
@@ -56,6 +58,17 @@ async def run() -> None:
         logger.warning("Thiếu TELEGRAM_BOT_TOKEN/TELEGRAM_ALLOWED_CHAT_ID → chỉ ghi log")
         notifier = LogNotifier()
     live = LiveApp(settings, notifier)
+    if isinstance(notifier, TelegramNotifier):
+
+        async def signal_chart(signal_id: int, c: SignalCandidate) -> bytes | None:
+            title = f"[{c.side.value}] {c.symbol} · 1H · #{signal_id}"
+            try:
+                return await live.chart_png(c.symbol, Timeframe.H1, c.levels, title)
+            except Exception:  # noqa: BLE001 — lỗi vẽ chart không được chặn tin tín hiệu
+                logger.exception("Lỗi vẽ chart {}", c.symbol)
+                return None
+
+        notifier.chart_fn = signal_chart
     scheduler = create_scheduler(ex, after_daily=live.refresh_universe)
     scheduler.start()
     logger.info("Scheduler đã chạy: {}", ", ".join(j.id for j in scheduler.get_jobs()))

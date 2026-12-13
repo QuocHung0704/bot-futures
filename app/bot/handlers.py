@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import Message
+from aiogram.types import BufferedInputFile, Message
 from sqlalchemy import select
 
 from app import __version__, runtime_settings
@@ -14,6 +14,7 @@ from app.bot.formatter import fp
 from app.data.timeframes import utcnow
 from app.signals import service
 from app.storage.db import session_scope
+from app.storage.enums import Timeframe
 from app.storage.models import Signal
 from backtest.metrics import summarize
 
@@ -30,6 +31,7 @@ HELP = (
     "/status — tình trạng hệ thống\n"
     "/active — lệnh đang mở và R hiện tại\n"
     "/stats [7d|30d] — thống kê kết quả\n"
+    "/chart BTCUSDT 1h — ảnh chart (15m, 1h, 4h, 1d)\n"
     "/pause, /resume — tạm dừng / bật lại gửi tín hiệu\n"
     "/settings — xem cài đặt; đổi: <code>/settings mode high_winrate</code>, "
     "<code>/settings risk 0.5</code>, <code>/settings minscore 75</code>, "
@@ -89,6 +91,30 @@ async def cmd_active(message: Message, live: "LiveApp") -> None:
             f" · giá {fp(mark, d)}" + ("" if r is None else f" · {r:+.2f}R")
         )
     await message.answer("\n".join(lines))
+
+
+@router.message(Command("chart"))
+async def cmd_chart(message: Message, command: CommandObject, live: "LiveApp") -> None:
+    args = (command.args or "").split()
+    if not args:
+        await message.answer("Cú pháp: /chart BTCUSDT 1h")
+        return
+    symbol = args[0].upper()
+    if not symbol.endswith("USDT"):
+        symbol += "USDT"
+    try:
+        tf = Timeframe(args[1].lower()) if len(args) > 1 else Timeframe.H1
+    except ValueError:
+        await message.answer("Khung hợp lệ: 15m, 1h, 4h, 1d")
+        return
+    trade = next((t for t in live.monitor.trades.values() if t.symbol == symbol), None)
+    levels = trade.state.levels if trade else None
+    title = f"{symbol} · {tf.value.upper()}" + (f" · #{trade.signal_id}" if trade else "")
+    png = await live.chart_png(symbol, tf, levels, title)
+    if png is None:
+        await message.answer(f"Chưa có dữ liệu nến cho {symbol}.")
+        return
+    await message.answer_photo(BufferedInputFile(png, f"{symbol}_{tf.value}.png"))
 
 
 @router.message(Command("pause"))
