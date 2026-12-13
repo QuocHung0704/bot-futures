@@ -2,8 +2,11 @@ import io
 import zipfile
 from datetime import date
 
+import httpx
 import pandas as pd
+import pytest
 
+from app.data import binance_vision as bv
 from app.data.binance_vision import (
     is_usdt_perpetual,
     month_url,
@@ -93,3 +96,48 @@ def test_symbol_filter_and_url() -> None:
     assert month_url("BTCUSDT", "1h", date(2024, 12, 1)).endswith(
         "/data/futures/um/monthly/klines/BTCUSDT/1h/BTCUSDT-1h-2024-12.zip"
     )
+
+
+async def test_get_with_retry_recovers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bv.asyncio, "sleep", _no_sleep)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ReadTimeout("timeout", request=request)
+        if calls["n"] == 2:
+            return httpx.Response(503)
+        return httpx.Response(200, content=b"ok")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        resp = await bv.get_with_retry(client, "https://example.test/f.zip")
+    assert resp.status_code == 200 and calls["n"] == 3
+
+
+async def test_get_with_retry_gives_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bv.asyncio, "sleep", _no_sleep)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(httpx.ConnectError):
+            await bv.get_with_retry(client, "https://example.test/f.zip")
+
+
+async def test_get_with_retry_returns_404_without_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bv.asyncio, "sleep", _no_sleep)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        resp = await bv.get_with_retry(client, "https://example.test/missing.zip")
+    assert resp.status_code == 404 and calls["n"] == 1
+
+
+async def _no_sleep(_: float) -> None:
+    return None

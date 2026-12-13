@@ -93,8 +93,9 @@ async def download_symbol_tf(
                 n = await repo.bulk_insert_candles(s, df, symbol, tf)
             progress.tick(n)
         except Exception as e:  # noqa: BLE001 — ghi lỗi, tiếp tục file khác
-            progress.errors.append(f"{symbol} {tf} {month:%Y-%m}: {e}")
-            logger.warning("Lỗi tải {} {} {:%Y-%m}: {}", symbol, tf, month, e)
+            reason = f"{type(e).__name__}: {e}"  # vd ReadTimeout có message rỗng
+            progress.errors.append(f"{symbol} {tf} {month:%Y-%m}: {reason}")
+            logger.warning("Lỗi tải {} {} {:%Y-%m}: {}", symbol, tf, month, reason)
             progress.tick(0)
 
 
