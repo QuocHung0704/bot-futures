@@ -7,6 +7,7 @@
 """
 
 import asyncio
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from datetime import UTC, date, datetime
@@ -84,8 +85,14 @@ async def run_backtest(
     symbols: list[str] | None = None,
     slippage_pct: float | None = None,
     workers: int = 4,
+    worker: Callable[..., list[dict]] | None = None,
 ) -> pd.DataFrame:
-    """Chạy backtest trên universe point-in-time (hoặc danh sách `symbols`). Trả về bảng lệnh."""
+    """Chạy backtest trên universe point-in-time (hoặc danh sách `symbols`). Trả về bảng lệnh.
+
+    `worker` (mặc định `backtest_symbol`) nhận (symbol, frames, btc_frames, settings,
+    allowed_months, start, end, slippage) và trả về list dict — dùng lại cho phân tích khác.
+    """
+    worker = worker or backtest_symbol
     slippage = slippage_pct if slippage_pct is not None else settings.costs.slippage_pct[0]
     start_dt = to_utc(start)
     end_dt = to_utc(end) if end else datetime.now(UTC)
@@ -129,7 +136,7 @@ async def run_backtest(
                     return
                 months = allowed.get(sym, set()) if use_universe else None
                 result = await loop.run_in_executor(
-                    pool, backtest_symbol, sym, frames, btc_frames, settings, months,
+                    pool, worker, sym, frames, btc_frames, settings, months,
                     start_dt, end_dt, slippage,
                 )  # fmt: skip
                 rows.extend(result)

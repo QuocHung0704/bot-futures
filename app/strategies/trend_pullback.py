@@ -87,7 +87,8 @@ def features_1h(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
 
 def features_4h(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
     trend = _trend_cols(df, settings.strategies.trend_pullback.ema_slope_lookback_4h)
-    return df[["open_time", "close", "adx", "swing_high", "swing_low"]].join(trend)
+    cols = ["open_time", "close", "adx", "atr", "ema_fast", "ema_mid", "swing_high", "swing_low"]
+    return df[cols].join(trend)
 
 
 def features_1d(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
@@ -117,6 +118,9 @@ def build_context(
     ctx = ctx.copy()
     # Swing 15m đã xác nhận (dùng cho luật cắt lệnh "đáy/đỉnh 15m gần nhất sau entry")
     ctx["swing_low_15m"], ctx["swing_high_15m"] = m15["swing_low"], m15["swing_high"]
+    # Đặc trưng 15m bổ sung (phân tích chất lượng vào lệnh)
+    for col in ("rsi", "atr", "adx", "bb_width", "vol_z"):
+        ctx[f"{col}_15m"] = m15[col]
     hist, prev = m15["macd_hist"], m15["macd_hist"].shift(1)
     ctx["trig_macd_long"] = (hist > 0) & (prev <= 0)
     ctx["trig_macd_short"] = (hist < 0) & (prev >= 0)

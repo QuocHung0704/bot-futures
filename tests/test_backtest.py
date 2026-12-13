@@ -187,3 +187,26 @@ def test_swing_before_entry_does_not_trigger_cut() -> None:
     bars.close_1h = np.full(len(bars.t), 100.5)
     r = simulate_trade(_cand(), bars, _settings(), 0)
     assert r.state == "ACTIVE"
+
+
+# --- Chất lượng điểm vào ---------------------------------------------------------
+def test_first_touch_targets_before_stop() -> None:
+    from backtest.entry_quality import first_touch
+
+    # entry 100, SL 98 (1R = 2): chạm 101 (+0.5R), 102 (+1R) rồi rơi về SL
+    bars = _bars([(100, 101.1, 99.5, 101), (101, 102.1, 100.5, 101), (101, 101, 97.5, 98)])
+    out = first_touch(bars, 0, 100.0, 98.0, Side.LONG, horizon_bars=10)
+    assert (out["win_0.5r"], out["win_1r"], out["win_1.5r"]) == (1, 1, 0)
+    assert out["stopped"] and out["mfe_r"] == pytest.approx(1.05)
+
+
+def test_first_touch_same_candle_counts_as_loss_and_horizon() -> None:
+    from backtest.entry_quality import first_touch
+
+    both = _bars([(100, 102.5, 97.5, 100)])  # chạm +1R và SL cùng nến → thua
+    assert first_touch(both, 0, 100.0, 98.0, Side.LONG, 10)["win_1r"] == 0
+    slow = _bars([(100, 100.5, 99.5, 100)] * 5 + [(100, 103, 99.9, 102.5)])
+    assert first_touch(slow, 0, 100.0, 98.0, Side.LONG, horizon_bars=5)["win_1r"] == 0
+    assert first_touch(slow, 0, 100.0, 98.0, Side.LONG, horizon_bars=6)["win_1r"] == 1
+    short = _bars([(100, 100.5, 97.9, 98)])
+    assert first_touch(short, 0, 100.0, 102.0, Side.SHORT, 10)["win_1r"] == 1
