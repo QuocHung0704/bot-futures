@@ -69,7 +69,14 @@ async def run() -> None:
                 return None
 
         notifier.chart_fn = signal_chart
-    scheduler = create_scheduler(ex, after_daily=live.refresh_universe)
+
+    async def job_error(text: str) -> None:
+        await notifier.system_alert(text, urgent=True)
+
+    scheduler = create_scheduler(
+        ex, after_daily=live.refresh_universe, watchdog=live.watchdog.check,
+        daily_report=live.daily_report, on_error=job_error,
+    )  # fmt: skip
     scheduler.start()
     logger.info("Scheduler đã chạy: {}", ", ".join(j.id for j in scheduler.get_jobs()))
     polling = None

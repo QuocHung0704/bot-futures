@@ -146,3 +146,6 @@ class TelegramNotifier:
     async def system_alert(self, text: str, urgent: bool = False) -> None:
         prefix = "🚨 <b>Hệ thống</b>: " if urgent else "ℹ️ Hệ thống: "
         self.outbox.put(prefix + text, Priority.URGENT if urgent else Priority.INFO)
+
+    async def report(self, text: str) -> None:
+        self.outbox.put(text, Priority.INFO)

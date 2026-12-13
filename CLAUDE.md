@@ -63,7 +63,7 @@ uv sync                              # tạo .venv, cài deps (+ group dev)
 docker compose up -d postgres redis  # hạ tầng cho chạy local
 uv run alembic upgrade head          # schema DB (migrations/versions/)
 uv run python -m app                 # chạy scheduler (OI/funding 5 phút, universe + nến hằng ngày)
-docker compose up -d                 # app + postgres + redis
+docker compose up -d --build         # bot chạy trong container app (tự migration); KHÔNG chạy song song với `python -m app` local
 docker compose logs -f app
 uv run python -m app.data universe   # cập nhật bảng symbols (top N live)
 uv run python -m app.data history    # tải lịch sử đầy đủ cho backtest (chạy lại được)

@@ -1,8 +1,9 @@
 """Ghép các thành phần chạy thật: WebSocket → MarketState → Signal Engine / Position Monitor."""
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from loguru import logger
@@ -16,9 +17,11 @@ from app.data.stream import BinanceStream, ClosedKline
 from app.data.timeframes import tf_delta, utcnow
 from app.data.universe import refresh_live_universe
 from app.live.market import MarketState
+from app.live.watchdog import Watchdog
 from app.notify import Notifier
 from app.signals.engine import BTC, SignalEngine
 from app.signals.monitor import PositionMonitor
+from app.signals.stats import signals_frame, stats_lines
 from app.storage import repositories as repo
 from app.storage.db import session_scope
 from app.storage.enums import Timeframe
@@ -37,6 +40,7 @@ class LiveApp:
         self.monitor = PositionMonitor(settings, notifier)
         self.engine = SignalEngine(lambda: self.settings, self.market, self.monitor, notifier)
         self.stream: BinanceStream | None = None
+        self.watchdog = Watchdog(self)
 
     async def _universe(self) -> list[str]:
         async with session_scope() as s:
@@ -126,6 +130,21 @@ class LiveApp:
     async def on_reconnect(self) -> None:
         await self.notifier.system_alert("WebSocket vừa kết nối lại — đang bù nến thiếu")
         await self.market.backfill_all()
+
+    async def daily_report(self, now: datetime | None = None) -> None:
+        """Báo cáo tín hiệu và kết quả paper của NGÀY HÔM TRƯỚC (theo giờ Việt Nam)."""
+        tz = ZoneInfo(self.settings.tz_display)
+        today = (now or utcnow()).astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today - timedelta(days=1)
+        df = await signals_frame(start.astimezone(UTC), today.astimezone(UTC))
+        lines = [
+            f"📊 <b>Báo cáo ngày {start:%d/%m/%Y}</b>",
+            *stats_lines(df, self.settings.risk.risk_pct),
+            f"Lệnh đang mở: {len(self.monitor.trades)}",
+        ]
+        if self.settings.bot.paper_mode:
+            lines.append("🧪 Kết quả paper trading.")
+        await self.notifier.report("\n".join(lines))
 
     async def stop(self) -> None:
         if self.stream:

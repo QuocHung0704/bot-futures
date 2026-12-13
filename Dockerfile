@@ -17,4 +17,5 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY . .
 
-CMD ["python", "-m", "app"]
+# Cập nhật schema DB rồi chạy bot (WebSocket + engine + Telegram + scheduler)
+CMD ["sh", "-c", "alembic upgrade head && exec python -m app"]
