@@ -54,7 +54,7 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 ## Giai đoạn 2 — Bot Telegram + paper trading (1–2 tuần code, 4–8 tuần chạy)
 
 - [x] Collector realtime: WebSocket nến + mark price, sự kiện "nến đã đóng", reconnect, heartbeat
-- [ ] Scheduler: OI/funding định kỳ, universe hằng ngày, báo cáo ngày
+- [x] Scheduler: OI/funding định kỳ, universe hằng ngày, báo cáo ngày (07:00 giờ VN)
 - [ ] Redis: chưa cần (cooldown/trùng lệnh tra Postgres; trạng thái lệnh dựng lại từ DB)
 - [x] Signal Engine: nến đóng → chỉ báo → lọc → điểm → **lưu DB rồi mới gửi**
 - [x] State machine (`app/signals/`): bảng chuyển hợp lệ, ghi `signal_events`, test mọi chuyển
@@ -63,7 +63,8 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 - [x] Hàng đợi gửi có ưu tiên (~1 tin/giây), xử lý 429 `retry_after`, reply vào tin gốc
 - [x] Formatter theo mẫu tin nhắn SPEC §11 (giờ VN)
 - [x] Chart PNG (EMA, vùng entry, SL/TP, mức vô hiệu); /chart
-- [ ] Deploy Docker lên VPS Singapore/Tokyo; kiểm tra API Binance truy cập được từ VPS
+- [x] Chạy bằng Docker (migration tự động, healthcheck heartbeat, xoay log); hướng dẫn VPS trong README
+- [ ] Deploy lên VPS Singapore/Tokyo (thuê VPS, làm theo README)
 - [ ] **Cổng:** ≥ 100 tín hiệu, profit factor > 1.3, sát backtest — trước khi dùng tiền thật
 
 ## Giai đoạn 3 — Cắt lệnh khẩn, cảnh báo, tin vĩ mô, thống kê (2–3 tuần)
@@ -108,7 +109,8 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 **Vận hành**
 - [ ] CI GitHub Actions: ruff, pytest, `alembic check`
 - [ ] pre-commit: ruff + chặn commit `.env`
-- [ ] Tích hợp Sentry (`SENTRY_DSN`) + heartbeat ngoài (vd healthchecks.io) để biết khi bot chết
+- [x] Cảnh báo hệ thống qua Telegram: mất WebSocket > 2 phút, không có nến mới > 20 phút, job lỗi
+- [ ] Sentry (`SENTRY_DSN`) + heartbeat ngoài (vd healthchecks.io) để biết khi CẢ bot chết
 - [ ] Backup Postgres hằng ngày trên VPS
-- [ ] README: cài đặt, chạy local, deploy
-- [ ] Câu miễn trừ "gợi ý kỹ thuật, không phải lời khuyên đầu tư" trong /start (SPEC §16)
+- [x] README: cài đặt, chạy local, deploy
+- [x] Câu miễn trừ "gợi ý kỹ thuật, không phải lời khuyên đầu tư" trong /start (SPEC §16)
