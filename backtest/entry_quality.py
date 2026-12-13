@@ -96,6 +96,15 @@ def _features(row: pd.Series, side: Side, levels: Any, settings: Settings) -> di
         "trend_1d": row[f"1d_trend_{s}"] is True or row[f"1d_trend_{s}"] == 1,
         "btc_trend": row[f"btc_4h_trend_{s}"] is True or row[f"btc_4h_trend_{s}"] == 1,
         "quiet_pullback": bool(row["1h_quiet_pullback"]),
+        # Dòng tiền, đổi dấu theo hướng lệnh (+ = dòng tiền thuận hướng lệnh)
+        "flow_buy_ratio": row["flow_buy_ratio"] if sign > 0 else 1 - row["flow_buy_ratio"],
+        "flow_delta_4h": sign * row["flow_delta_4h"],
+        "flow_delta_24h": sign * row["flow_delta_24h"],
+        "flow_pb_delta": sign * row["1h_pb_delta"],
+        "flow_trades_ratio": row["flow_trades_ratio"],
+        # Funding: + = phe cùng hướng lệnh đang trả phí (đám đông đã nghiêng về hướng này)
+        "funding_signed": sign * row["funding_hist"],
+        "funding_z_signed": sign * row["funding_z"],
     }
 
 

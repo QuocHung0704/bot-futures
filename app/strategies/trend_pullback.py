@@ -32,6 +32,30 @@ SIDES = (Side.LONG, Side.SHORT)
 TRIGGER_TF = Timeframe.M15
 
 
+# --- Dòng tiền (taker buy volume) ---------------------------------------------------
+def order_flow_delta(df: pd.DataFrame, window: int) -> pd.Series:
+    """(Σ mua chủ động − Σ bán chủ động) / Σ volume trong `window` nến; −1 … +1.
+
+    Bán chủ động = volume − taker_buy_volume. NaN nếu không có dữ liệu dòng tiền.
+    """
+    if "taker_buy_volume" not in df:
+        return pd.Series(np.nan, index=df.index)
+    delta = 2 * df["taker_buy_volume"] - df["volume"]
+    vol = df["volume"].rolling(window, min_periods=window).sum()
+    return delta.rolling(window, min_periods=window).sum() / vol.replace(0, np.nan)
+
+
+def funding_features(funding: pd.DataFrame | None, z_window: int = 90) -> pd.DataFrame:
+    """Funding đã chốt + z-score so với `z_window` kỳ trước (90 kỳ ≈ 30 ngày)."""
+    cols = ["funding_time", "funding_hist", "funding_z"]
+    if funding is None or funding.empty:
+        return pd.DataFrame(columns=cols)
+    f = funding.sort_values("funding_time").rename(columns={"funding_rate": "funding_hist"})
+    roll = f["funding_hist"].rolling(z_window, min_periods=z_window // 3)
+    f["funding_z"] = (f["funding_hist"] - roll.mean()) / roll.std().replace(0, np.nan)
+    return f[cols]
+
+
 # --- Đặc trưng từng khung (tính trên khung đó, trước khi ghép) -----------------
 def _trend_cols(df: pd.DataFrame, slope_lookback: int) -> pd.DataFrame:
     out = pd.DataFrame(index=df.index)
@@ -79,6 +103,8 @@ def features_1h(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
     out["rsi_block_short"] = df["rsi"] < 100 - cfg.rsi_block
 
     out["quiet_pullback"] = df["volume"].rolling(n, min_periods=1).mean() < df["vol_sma"]
+    # Dòng tiền trong nhịp pullback: (mua chủ động − bán chủ động) / volume, N nến 1H gần nhất
+    out["pb_delta"] = order_flow_delta(df, n)
     out["structure_long"] = structure_intact(df, Side.LONG)
     out["structure_short"] = structure_intact(df, Side.SHORT)
     keep = ["open_time", "close", "rsi", "atr", "ema_fast", "ema_mid", "swing_high", "swing_low"]
@@ -128,6 +154,15 @@ def build_context(
     ctx["trig_engulf_short"] = engulfing(m15["open"], m15["close"], Side.SHORT)
     ctx["change_4h_pct"] = (m15["close"] / m15["close"].shift(16) - 1) * 100
     ctx["change_24h_pct"] = (m15["close"] / m15["close"].shift(tp.strength_lookback_15m) - 1) * 100
+    # Dòng tiền 15m: tỉ lệ mua chủ động của nến trigger, delta 4h/24h, đột biến số lệnh
+    if "taker_buy_volume" in m15:
+        ctx["flow_buy_ratio"] = m15["taker_buy_volume"] / m15["volume"].replace(0, np.nan)
+        tc = m15["trade_count"]
+        ctx["flow_trades_ratio"] = tc / tc.rolling(96, min_periods=96).mean()
+    else:
+        ctx["flow_buy_ratio"] = ctx["flow_trades_ratio"] = np.nan
+    ctx["flow_delta_4h"] = order_flow_delta(m15, 16)
+    ctx["flow_delta_24h"] = order_flow_delta(m15, 96)
 
     h1 = features_1h(add_indicators(frames[Timeframe.H1], ind), settings)
     h4 = features_4h(add_indicators(frames[Timeframe.H4], ind), settings)
@@ -151,6 +186,20 @@ def build_context(
         ctx, btc4[["open_time", "trend_long", "trend_short"]], TRIGGER_TF, Timeframe.H4,
         prefix="btc_4h_",
     )  # fmt: skip
+
+    # Funding lịch sử (frames["funding"], nếu có): kỳ đã chốt gần nhất ≤ lúc nến đóng
+    fund = funding_features(frames.get("funding"))  # type: ignore[call-overload]
+    if fund.empty:
+        ctx["funding_hist"] = ctx["funding_z"] = np.nan
+    else:
+        close_time = ctx["open_time"] + tf_delta(TRIGGER_TF)
+        merged = pd.merge_asof(
+            ctx.assign(_ct=close_time).sort_values("_ct"),
+            fund.sort_values("funding_time"),
+            left_on="_ct", right_on="funding_time", direction="backward",
+        )  # fmt: skip
+        merged.index = ctx.index
+        ctx = merged.drop(columns=["_ct", "funding_time"])
 
     ctx["oi_change_4h_pct"] = np.nan
     ctx["funding_rate"] = np.nan

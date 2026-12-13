@@ -66,9 +66,10 @@ def backtest_symbol(
     return [{k: v for k, v in asdict(r).items() if k != "exits"} for r in results]
 
 
-async def _load_frames(symbol: str, start: date) -> dict[Timeframe, pd.DataFrame]:
+async def _load_frames(symbol: str, start: date) -> dict:
+    """Nến 4 khung + funding lịch sử (khoá "funding") của một cặp."""
     async with session_scope() as s:
-        return {
+        frames: dict = {
             tf: await repo.load_candles(
                 s,
                 symbol,
@@ -77,6 +78,8 @@ async def _load_frames(symbol: str, start: date) -> dict[Timeframe, pd.DataFrame
             )
             for tf in TFS
         }
+        frames["funding"] = await repo.load_funding(s, symbol, start=to_utc(start))
+        return frames
 
 
 async def run_backtest(

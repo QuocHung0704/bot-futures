@@ -169,8 +169,11 @@ def test_cooldown(st: Settings) -> None:
 
 
 # --- Context: không nhìn trước tương lai ----------------------------------------
-def _frames(days: int = 60, seed: int = 7) -> dict[Timeframe, pd.DataFrame]:
-    """Nến 15m ngẫu nhiên có xu hướng, gộp lên 1h/4h/1d như sàn."""
+def _frames(days: int = 60, seed: int = 7, flow: bool = False) -> dict:
+    """Nến 15m ngẫu nhiên có xu hướng, gộp lên 1h/4h/1d như sàn.
+
+    `flow=True`: thêm taker_buy_volume, trade_count và funding mỗi 8h (khoá "funding").
+    """
     rng = np.random.default_rng(seed)
     n = days * 96
     drift = np.sin(np.linspace(0, 6, n)) * 0.0008
@@ -188,21 +191,34 @@ def _frames(days: int = 60, seed: int = 7) -> dict[Timeframe, pd.DataFrame]:
         }
     )
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
-    out = {Timeframe.M15: m15}
+    if flow:
+        m15["taker_buy_volume"] = m15["volume"] * rng.uniform(0.3, 0.7, n)
+        m15["trade_count"] = rng.integers(100, 1000, n).astype(float)
+        agg |= {"taker_buy_volume": "sum", "trade_count": "sum"}
+    out: dict = {Timeframe.M15: m15}
     for tf, rule in ((Timeframe.H1, "1h"), (Timeframe.H4, "4h"), (Timeframe.D1, "1D")):
         out[tf] = m15.set_index("open_time").resample(rule).agg(agg).reset_index()
+    if flow:
+        ft = pd.date_range("2025-01-01", periods=days * 3, freq="8h", tz="UTC")
+        rates = rng.normal(0.0001, 0.0002, len(ft))
+        out["funding"] = pd.DataFrame({"funding_time": ft, "funding_rate": rates})
     return out
 
 
 def _closed_before(frames: dict[Timeframe, pd.DataFrame], t: pd.Timestamp) -> dict:
     """Mô phỏng live tại thời điểm t: chỉ có nến đã đóng."""
-    return {tf: df[df["open_time"] + tf_delta(tf) <= t].reset_index(drop=True)
-            for tf, df in frames.items()}  # fmt: skip
+    out = {tf: df[df["open_time"] + tf_delta(tf) <= t].reset_index(drop=True)
+           for tf, df in frames.items() if tf != "funding"}  # fmt: skip
+    if "funding" in frames:
+        f = frames["funding"]
+        out["funding"] = f[f["funding_time"] <= t].reset_index(drop=True)
+    return out
 
 
 @pytest.mark.parametrize("cut_day", [25, 40, 59])
-def test_context_has_no_look_ahead(st: Settings, cut_day: int) -> None:
-    frames = _frames()
+@pytest.mark.parametrize("flow", [False, True])
+def test_context_has_no_look_ahead(st: Settings, cut_day: int, flow: bool) -> None:
+    frames = _frames(flow=flow)
     full = build_context(frames, st)
     t = pd.Timestamp("2025-01-01T00:00Z") + pd.Timedelta(days=cut_day, hours=7, minutes=45)
     part = build_context(_closed_before(frames, t), st)
@@ -222,3 +238,21 @@ def test_evaluate_live_matches_backtest(st: Settings) -> None:
         assert [(c.side, c.score, c.levels) for c in live if c.side is sig.side] == [
             (sig.side, sig.score, sig.levels)
         ]
+
+
+def test_order_flow_features(st: Settings) -> None:
+    from app.strategies.trend_pullback import funding_features, order_flow_delta
+
+    df = pd.DataFrame(
+        {"volume": [10.0, 10.0, 10.0, 10.0], "taker_buy_volume": [10.0, 5.0, 0.0, 5.0]}
+    )
+    d = order_flow_delta(df, 2)
+    # nến 0–1: mua 15, bán 5 → (15−5)/20 = 0.5; nến 1–2: mua 5, bán 15 → −0.5
+    assert d.isna().iloc[0] and list(d.iloc[1:]) == pytest.approx([0.5, -0.5, -0.5])
+    assert order_flow_delta(pd.DataFrame({"volume": [1.0, 2.0]}), 1).isna().all()
+    ctx = build_context(_frames(days=20, flow=True), st)
+    for col in ("flow_buy_ratio", "flow_delta_4h", "flow_delta_24h", "flow_trades_ratio",
+                "1h_pb_delta", "funding_hist", "funding_z"):  # fmt: skip
+        assert ctx[col].notna().iloc[-1], col
+    assert ctx["flow_buy_ratio"].between(0, 1).all()
+    assert funding_features(None).empty
