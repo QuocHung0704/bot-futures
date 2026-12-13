@@ -69,3 +69,26 @@ Kết luận:
 - Expectancy in-sample lên dương khi thêm bộ lọc, nhưng out-of-sample xấu đi → overfit trên mẫu nhỏ. Chưa tổ hợp nào qua cổng.
 - Cải thiện cả IS lẫn OOS so với nền: "nến trigger đóng lại trên EMA nhanh 1H". TP1 gần hơn tăng winrate, giữ nguyên expectancy.
 - Phải kiểm chứng trên toàn universe (462 cặp) trước khi sửa SPEC.
+
+## 2026-12-13 — Chất lượng điểm vào trên TOÀN universe (462 cặp, point-in-time)
+
+`python -m backtest.entry_quality` — 33.594 setup thô Trend pullback, 2024-12 → 2026-12. Thắng = chạm +kR trước SL (SL của strategy), trong 24h; SL và mục tiêu cùng nến → thua; chưa trừ phí. In-sample = trước 2026-05-04.
+
+| Nhóm | Số setup | +1R IS | +1R OOS | +1.5R IS | +1.5R OOS |
+| --- | --- | --- | --- | --- | --- |
+| Tất cả | 33.594 | 46.9% | 46.2% | 33.3% | 33.5% |
+| Pullback sâu: giá dưới EMA nhanh 1H ≥ 0.15 ATR | 13.460 | 48.6% | 48.4% | 34.5% | 35.5% |
+| + RSI 1H ≤ 44 | 5.950 | 49.2% | 48.7% | 36.0% | 35.7% |
+| + BB width 15m ≤ 0.022 | 2.703 | 51.6% | 50.5% | 37.6% | 38.2% |
+| LONG | 10.895 | 43.4% | 44.4% | 31.5% | 33.1% |
+| SHORT | 22.699 | 48.5% | 47.2% | 34.1% | 33.7% |
+| Hạng A (điểm ≥ 80) | 3.164 | 46.2% | 47.1% | 34.9% | 34.5% |
+| Giá đóng trên EMA nhanh 1H ("reclaim") | 16.545 | 45.7% | 44.4% | 32.3% | 31.8% |
+
+Kết luận:
+- Winrate 1R:1R của setup ≈ 46–47%, rất ổn định giữa IS/OOS → gần như không có lợi thế hướng (hoà vốn trước phí = 50%).
+- Từng đặc trưng chỉ nâng tối đa ~2.7 điểm %; ghép tốt nhất (pullback sâu + RSI thấp + BB hẹp) đạt ~51%, khoảng 110 setup/tháng.
+- "Reclaim EMA nhanh" trông tốt trên 3 cặp nhưng XẤU HƠN trên toàn universe (44.4% OOS) → bài học: không chỉnh luật trên mẫu nhỏ.
+- Điểm số/hạng không dự báo được kết quả.
+- LONG kém hơn SHORT rõ rệt trong giai đoạn này (thị trường giảm) → phụ thuộc trạng thái thị trường.
+- Muốn winrate ≥ 55–60% ở TP ≥ 1R cần thay đổi bản chất setup/đặc trưng, không chỉ lọc thêm.
