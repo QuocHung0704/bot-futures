@@ -12,18 +12,20 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 - [x] `docker compose build app` + chạy được image
 - [x] Chốt ngưỡng còn mơ hồ: sàn Binance USD-M, "ATR" = ATR(1H), `max_spread_pct` 0.05%, BTC ngược ≤ 1%/1h cho lệnh đuổi, phí taker 0.05% / maker 0.02%, backtest bỏ điểm Phái sinh và quy về thang 100
 - [x] Commit đầu tiên
-- [ ] Điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID` vào `.env` (tạo bot qua @BotFather)
-- [ ] Tạo remote (GitHub private) và push
+- [x] Điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID` vào `.env` (tạo bot qua @BotFather)
+- [x] Tạo remote (GitHub) và push
 
 ## Giai đoạn 1 — Dữ liệu + backtest Trend pullback (2–3 tuần)
 
 **Dữ liệu** (`app/data/`, `app/storage/`)
-- [ ] Repository: upsert nến (`ON CONFLICT`), đọc nến theo symbol/tf/khoảng thời gian ra DataFrame
-- [ ] Cập nhật universe: top N USDT-M perpetual theo volume 24h qua ccxt → bảng `symbols`, đánh dấu delisted
-- [ ] Tải lịch sử 1–2 năm OHLCV 15m/1h/4h/1d từ data.binance.vision
-- [ ] Kiểm tra timestamp liên tục, phát hiện và bù nến thiếu
+- [x] Repository: upsert nến (`ON CONFLICT`), đọc nến theo symbol/tf/khoảng thời gian ra DataFrame
+- [x] Cập nhật universe: top N USDT-M perpetual theo volume 24h qua ccxt → bảng `symbols`, đánh dấu delisted
+- [x] Code tải lịch sử 15m/1h/4h/1d từ data.binance.vision + bù đuôi REST (`python -m app.data history`)
+- [x] Universe point-in-time theo tháng (`universe_snapshots`) chống survivorship bias
+- [ ] Chạy tải đầy đủ 2 năm (từ 2024-12-01) và kiểm tra gap
+- [x] Kiểm tra timestamp liên tục, phát hiện và bù nến thiếu
 - [ ] Ghép đa khung không look-ahead (chỉ dùng nến khung lớn đã đóng) + test chống look-ahead
-- [ ] Bắt đầu thu OI/funding định kỳ ngay để tích luỹ dữ liệu phái sinh
+- [x] Bắt đầu thu OI/funding định kỳ ngay để tích luỹ dữ liệu phái sinh
 
 **Chỉ báo** (`app/indicators/`) — hàm thuần, test so với giá trị tham chiếu
 - [ ] EMA, RSI, MACD histogram, ADX, ATR
@@ -94,8 +96,8 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 **Schema**
 - [ ] `signal_fills`: mỗi lần chốt một phần (%, giá, R, phí) để `result_r` đối soát được
 - [ ] `backtest_runs` + `backtest_trades`: lưu kết quả backtest để so với paper trading
-- [ ] `candles.quote_volume` (volume USD)
-- [ ] TimescaleDB compression + retention policy cho `candles`
+- [ ] TimescaleDB compression + retention policy cho `candles` (lưu ý: nén làm chậm ghi bù vào chunk cũ)
+- [ ] Backfill OI 30 ngày gần nhất qua `/futures/data/openInterestHist` (5 phút)
 
 **Kỹ thuật**
 - [ ] Thiết kế Redis key (cooldown, nến mới nhất, anti-spam) ghi vào SPEC

@@ -62,17 +62,25 @@ Quản lý dependency bằng **uv** (`pyproject.toml` + `uv.lock`). Trên máy n
 uv sync                              # tạo .venv, cài deps (+ group dev)
 docker compose up -d postgres redis  # hạ tầng cho chạy local
 uv run alembic upgrade head          # schema DB (migrations/versions/)
-uv run python -m app                 # chạy bot local
+uv run python -m app                 # chạy scheduler (OI/funding 5 phút, universe + nến hằng ngày)
 docker compose up -d                 # app + postgres + redis
 docker compose logs -f app
-uv run pytest -q
+uv run python -m app.data universe   # cập nhật bảng symbols (top N live)
+uv run python -m app.data history    # tải lịch sử đầy đủ cho backtest (chạy lại được)
+uv run python -m app.data history --symbols BTCUSDT --tf 1h   # chỉ tải cặp/khung chỉ định
+uv run python -m app.data sync       # bù nến mới nhất bằng REST
+uv run python -m app.data gaps --fix # báo cáo và bù nến thiếu
+uv run python -m app.data derivatives
+uv run pytest -q                     # test marker `db` cần postgres đang chạy (tự skip nếu không)
 uv run ruff check . && uv run ruff format .
 uv run python -m backtest.run --setup trend_pullback --mode balanced --from 2025-01-01  # chưa có
 ```
 
 Schema DB: models ở `app/storage/models.py`, enum ở `app/storage/enums.py`; migration viết tay (giá trị enum chép cứng trong migration). Khi đổi model phải thêm migration mới và kiểm tra bằng `uv run alembic check`. Hypertable tạo với `create_default_indexes => FALSE` (khoá chính ghép đã đủ, và để `alembic check` không báo lệch).
 
-Postgres trong compose map ra **cổng 5433** trên máy (5432 đã có PostgreSQL cài sẵn); Redis cổng 6379.
+Postgres trong compose map ra **cổng 5433** trên máy (5432 đã có PostgreSQL cài sẵn); Redis cổng 6379. Dùng `127.0.0.1` thay vì `localhost` (Windows thử IPv6 trước, mỗi kết nối chậm ~2s).
+
+Ghi nến dùng COPY qua kết nối asyncpg gốc (`repositories._asyncpg_conn`); phải chạy một lệnh SQLAlchemy trước để mở transaction, nếu không COPY chạy autocommit.
 
 (Cập nhật mục này khi lệnh thực tế thay đổi.)
 
@@ -86,4 +94,6 @@ Postgres trong compose map ra **cổng 5433** trên máy (5432 đã có PostgreS
 
 ## Trạng thái hiện tại
 
-Giai đoạn 0 xong: khung `app/` (module nghiệp vụ mới có `__init__.py`), `config.py` đủ tham số SPEC §13 (đã chốt sàn Binance USD-M, ATR(1H), spread, phí), migration `0001` đã chạy và kiểm chứng trên TimescaleDB, Docker image chạy được. Giai đoạn 1 (thu thập nến, chỉ báo, setup Trend pullback, backtest) chưa bắt đầu.
+Giai đoạn 0 xong: khung `app/` (module nghiệp vụ mới có `__init__.py`), `config.py` đủ tham số SPEC §13 (đã chốt sàn Binance USD-M, ATR(1H), spread, phí), migration `0001` đã chạy và kiểm chứng trên TimescaleDB, Docker image chạy được.
+
+Giai đoạn 1 đang làm: nhánh dữ liệu xong (`app/data/`: tải lịch sử data.binance.vision, universe point-in-time, bù nến, thu OI/funding định kỳ qua scheduler). Tiếp theo: chỉ báo (`app/indicators/`) + ghép đa khung không look-ahead, rồi setup Trend pullback và backtest.
