@@ -1,10 +1,13 @@
 """Ghép các thành phần chạy thật: WebSocket → MarketState → Signal Engine / Position Monitor."""
 
 from datetime import datetime
+from typing import Any
 
 import pandas as pd
 from loguru import logger
 
+from app import runtime_settings
+from app.bot.formatter import price_decimals
 from app.config import Settings
 from app.data.exchange import create_exchange
 from app.data.stream import BinanceStream, ClosedKline
@@ -21,7 +24,9 @@ from app.storage.enums import Timeframe
 
 class LiveApp:
     def __init__(self, settings: Settings, notifier: Notifier) -> None:
-        self.settings = settings
+        self.base_settings = settings  # từ config/.env
+        self.settings = settings  # = base + cài đặt runtime (/settings)
+        self.runtime: dict[str, Any] = {}
         self.notifier = notifier
         self.started_at: datetime = utcnow()
         self.ex = create_exchange()
@@ -38,7 +43,34 @@ class LiveApp:
     def _watch_list(self) -> list[str]:
         return sorted(self.engine.universe | {BTC} | self.monitor.symbols())
 
+    # --- cài đặt runtime ------------------------------------------------------
+    def _apply_runtime(self) -> None:
+        self.settings = runtime_settings.apply(self.base_settings, self.runtime)
+        self.engine.paused = bool(self.runtime.get("paused", False))
+        self.monitor.settings = self.settings  # lệnh MỚI dùng chế độ/TP mới
+
+    async def set_runtime(self, key: str, value: Any) -> None:
+        """Đổi một cài đặt (lưu DB trước) và áp dụng ngay cho mốc nến tiếp theo."""
+        async with session_scope() as s:
+            await runtime_settings.save(s, key, value)
+        self.runtime[key] = value
+        self._apply_runtime()
+        logger.info("Cài đặt runtime: {} = {}", key, value)
+
+    def decimals(self, symbol: str, price: float) -> int:
+        """Số chữ số thập phân hiển thị giá theo tick size của sàn."""
+        m = (getattr(self.ex, "markets_by_id", None) or {}).get(symbol)
+        tick = None
+        if m:
+            m = m[0] if isinstance(m, list) else m
+            tick = (m.get("precision") or {}).get("price")
+        return price_decimals(price, tick)
+
     async def start(self) -> None:
+        async with session_scope() as s:
+            self.runtime = await runtime_settings.load(s)
+        self._apply_runtime()
+        await self.ex.load_markets()
         await self.monitor.load()
         self.engine.set_universe(await self._universe())
         await self.market.load(self._watch_list())
