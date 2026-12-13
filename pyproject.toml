@@ -2,7 +2,7 @@
 name = "botfuturestrend"
 version = "0.1.0"
 description = "BotFuturesTrend — bot Telegram tín hiệu futures USDT-M (chỉ thông báo, không tự đặt lệnh)"
-readme = "CLAUDE.md"
+readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "ccxt>=4.4",

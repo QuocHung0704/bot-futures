@@ -266,11 +266,15 @@ class LiveCfg(BaseModel):
     bars_4h: int = 450
     bars_1d: int = 260
     batch_wait_s: float = 10  # chờ nến các cặp cùng mốc đóng trước khi xét tín hiệu
+    alert_ws_down_s: float = 120  # mất WebSocket lâu hơn → cảnh báo
+    alert_stale_candle_min: float = 20  # không có nến 15m mới lâu hơn → cảnh báo
+    heartbeat_file: str = ""  # rỗng = <thư mục tạm>/botfuturestrend.heartbeat (healthcheck)
 
 
 class BotCfg(BaseModel):
     # Paper trading: mọi tin tín hiệu có nhãn THỬ NGHIỆM. Tắt khi strategy đã qua cổng GĐ1.
     paper_mode: bool = True
+    daily_report_local: time = time(7, 0)  # giờ VN gửi báo cáo ngày hôm trước
 
 
 class BacktestCfg(BaseModel):

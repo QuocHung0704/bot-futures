@@ -17,6 +17,8 @@ class Notifier(Protocol):
 
     async def system_alert(self, text: str, urgent: bool = False) -> None: ...
 
+    async def report(self, text: str) -> None: ...
+
 
 class LogNotifier:
     """Chỉ ghi log (dùng khi chưa có Telegram, hoặc trong test)."""
@@ -41,3 +43,6 @@ class LogNotifier:
 
     async def system_alert(self, text: str, urgent: bool = False) -> None:
         (logger.error if urgent else logger.warning)("Cảnh báo hệ thống: {}", text)
+
+    async def report(self, text: str) -> None:
+        logger.info("Báo cáo:\n{}", text)

@@ -7,16 +7,15 @@ import pandas as pd
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import BufferedInputFile, Message
-from sqlalchemy import select
 
 from app import __version__, runtime_settings
 from app.bot.formatter import fp
 from app.data.timeframes import utcnow
 from app.signals import service
+from app.signals.stats import signals_frame, stats_lines
 from app.storage.db import session_scope
 from app.storage.enums import Timeframe
 from app.storage.models import Signal
-from backtest.metrics import summarize
 
 if TYPE_CHECKING:
     from app.live.runner import LiveApp
@@ -168,57 +167,12 @@ async def cmd_settings(message: Message, command: CommandObject, live: "LiveApp"
     )
 
 
-async def stats_frame(days: int) -> pd.DataFrame:
-    since = utcnow() - timedelta(days=days)
-    async with session_scope() as s:
-        rows = (await s.execute(select(Signal).where(Signal.created_at >= since))).scalars().all()
-    return pd.DataFrame(
-        [
-            {
-                "signal_time": r.created_at,
-                "fill_time": r.filled_at,
-                "exit_time": r.closed_at,
-                "state": r.state,
-                "result_r": float(r.result_r) if r.result_r is not None else None,
-                "tp1_hit": r.tp1_hit_at is not None,
-                "setup": r.setup,
-                "mode": r.mode,
-            }
-            for r in rows
-        ],  # fmt: skip
-        columns=[
-            "signal_time",
-            "fill_time",
-            "exit_time",
-            "state",
-            "result_r",
-            "tp1_hit",
-            "setup",
-            "mode",
-        ],  # fmt: skip
-    )
-
-
 @router.message(Command("stats"))
 async def cmd_stats(message: Message, command: CommandObject, live: "LiveApp") -> None:
     arg = (command.args or "30d").strip().lower().rstrip("d")
     days = int(arg) if arg.isdigit() else 30
-    df = await stats_frame(days)
-    closed = df[df["exit_time"].notna() & df["result_r"].notna()]
-    s = summarize(closed, live.settings.risk.risk_pct) if len(closed) else {}
-    lines = [f"<b>Thống kê {days} ngày</b>", f"Tín hiệu: {len(df)} · đã đóng: {len(closed)}"]
-    if s.get("trades"):
-        lines += [
-            f"Winrate: {s['winrate']:.1%} · chạm TP1: {s['tp1_rate']:.1%}",
-            f"Thắng TB {s['avg_win_r']:+.2f}R · thua TB {s['avg_loss_r']:+.2f}R",
-            f"Expectancy: {s['expectancy_r']:+.3f}R · PF {s['profit_factor']:.2f}",
-            f"Tổng: {s['total_r']:+.2f}R · DD {s['max_dd_r']:.2f}R",
-        ]
-        for (setup, mode), g in closed[closed["fill_time"].notna()].groupby(["setup", "mode"]):
-            gs = summarize(g, live.settings.risk.risk_pct)
-            if gs.get("trades"):
-                lines.append(f"· {setup}/{mode}: {gs['trades']} lệnh, WR {gs['winrate']:.0%}, "
-                             f"E {gs['expectancy_r']:+.2f}R")  # fmt: skip
+    df = await signals_frame(utcnow() - timedelta(days=days))
+    lines = [f"<b>Thống kê {days} ngày</b>", *stats_lines(df, live.settings.risk.risk_pct)]
     if live.settings.bot.paper_mode:
         lines.append("🧪 Kết quả paper trading.")
     await message.answer("\n".join(lines))
