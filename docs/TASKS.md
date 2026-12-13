@@ -34,12 +34,12 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 - [x] Fibonacci 0.5–0.618, cấu trúc HH-HL, nến engulfing
 
 **Setup + chấm điểm** (`app/strategies/`, `app/scoring/`)
-- [ ] Kiểu dữ liệu `SignalCandidate` — đầu ra chung của mọi strategy
-- [ ] `trend_pullback`: luật SPEC §4.1, LONG + SHORT đối xứng
-- [ ] Entry zone, SL (swing + buffer ATR, chặn min/max), TP1/TP2/TP3 theo mode, mức vô hiệu
-- [ ] Bộ lọc bắt buộc SPEC §5.1 (mỗi bộ lọc một hàm, trả về lý do bị loại)
-- [ ] Bảng điểm SPEC §5.2 + xếp hạng A/B; chế độ backtest bỏ Phái sinh, quy về thang 100
-- [ ] Khối lượng `qty = equity × risk_pct / |entry − SL|`
+- [x] Kiểu dữ liệu `SignalCandidate` — đầu ra chung của mọi strategy
+- [x] `trend_pullback`: luật SPEC §4.1, LONG + SHORT đối xứng
+- [x] Entry zone, SL (swing + buffer ATR, chặn min/max), TP1/TP2/TP3 theo mode, mức vô hiệu
+- [x] Bộ lọc bắt buộc SPEC §5.1 (mỗi bộ lọc một hàm, trả về lý do bị loại)
+- [x] Bảng điểm SPEC §5.2 + xếp hạng A/B; chế độ backtest bỏ Phái sinh, quy về thang 100
+- [x] Khối lượng `qty = equity × risk_pct / |entry − SL|`
 
 **Backtest** (`backtest/`)
 - [ ] Engine event-driven trên nến 15m, gọi đúng hàm trong `app/strategies/`
@@ -88,7 +88,7 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 
 ## Quyết định còn mở
 
-- [ ] Cách cho điểm từng phần trong bảng §5.2 (đạt một phần điều kiện thì bao nhiêu điểm) — chốt ở GĐ1
+- [x] Cách cho điểm từng phần trong bảng §5.2 (đạt một phần điều kiện thì bao nhiêu điểm) — chốt ở GĐ1
 - [ ] Nguồn lịch tin vĩ mô (lịch JSON miễn phí hay nhập tay hằng tuần); đo độ trễ "actual" — chốt ở GĐ3
 
 ## Đề xuất bổ sung (chưa làm, chọn khi cần)

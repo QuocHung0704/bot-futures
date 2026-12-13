@@ -67,6 +67,13 @@ Mỗi setup một module trong `app/strategies/`, backtest và đo riêng. Bắt
 - 15m trigger: MACD histogram chuyển dương hoặc nến engulfing tăng.
 - Không vào nếu RSI 1H > 75.
 
+Định nghĩa cụ thể (code: `app/strategies/trend_pullback.py`, tham số `strategies.trend_pullback`):
+- "Giá hồi về vùng EMA": trong `pullback_lookback_1h` (3) nến 1H gần nhất có nến với EMA34 > EMA89, low ≤ EMA34 và close ≥ EMA89.
+- "Vùng Fibonacci": low chạm vùng 0.5–0.618 của swing 1H gần nhất (swing low → swing high đã xác nhận) và close không thủng vùng.
+- "RSI hồi về 40–50": RSI 1H thấp nhất trong 3 nến đó nằm trong [40, 50]. SHORT dùng vùng đối xứng [50, 60] và chặn RSI 1H < 25.
+- Trigger "MACD histogram chuyển dương": histogram 15m nến trước ≤ 0, nến này > 0.
+- Entry = giá đóng nến trigger; SL đặt sau swing 1H gần nhất (LONG: swing low); mức vô hiệu = chính swing đó.
+
 ### 4.2 Breakout-retest
 - Phá kháng cự vùng tích luỹ với volume ≥ 1.5 × SMA20 volume, OI tăng; vào khi retest giữ được vùng vừa phá.
 
@@ -103,7 +110,7 @@ Vào ngay bằng lệnh market, rủi ro **0.5% vốn**. Tắt ở chế độ h
 3. Hướng lệnh trùng xu hướng 4H (high_winrate: thêm 1D cùng hướng và BTC cùng xu hướng).
 4. BTC không đi ngược mạnh: với LONG, BTC không giảm quá 2% trong 1 giờ gần nhất.
 5. Không nằm trong ±30 phút quanh tin vĩ mô lớn.
-6. R:R tới TP2 ≥ 1:2; khoảng cách SL ≤ 3 ATR.
+6. R:R tới TP2 ≥ `min_rr_tp2` của chế độ (balanced 2.0, high_winrate 1.5 — khớp TP2 của từng chế độ; nếu giữ 2.0 cho high_winrate thì TP2 1.5R sẽ luôn bị loại); khoảng cách SL ≤ 3 ATR.
 7. Không có tín hiệu cùng coin, cùng hướng đang mở hoặc trong cooldown (mặc định đề xuất 4 giờ).
 8. Không áp dụng chặn RSI > 75 cho lệnh đuổi (có luật riêng).
 
@@ -118,6 +125,18 @@ Vào ngay bằng lệnh market, rủi ro **0.5% vốn**. Tắt ở chế độ h
 | Phái sinh | OI tăng cùng chiều giá, funding không quá cao cùng chiều lệnh | 15 |
 | Đồng thuận thị trường | BTC cùng xu hướng, coin mạnh hơn BTC 24h | 10 |
 | Khoảng trống tới TP | Không có kháng cự lớn giữa entry và TP2 | 5 |
+
+Điểm con (tham số `scoring.points`):
+
+| Thành phần | Tiêu chí con | Điểm |
+| --- | --- | --- |
+| Xu hướng 4H (20) | EMA34 > 89 > 200 / EMA89 dốc theo hướng lệnh (so 5 nến trước) / ADX > 25 (8) hoặc 20–25 (4) | 8 / 4 / 8 |
+| Vùng vào (20) | chạm vùng EMA / chạm vùng Fibonacci / cấu trúc HH-HL 1H còn nguyên | 8 / 6 / 6 |
+| Động lượng (15) | RSI 1H hồi về vùng / MACD đổi chiều (8) hoặc chỉ có engulfing (4) | 7 / 8 |
+| Volume (15) | nến trigger ≥ 1.5× SMA20 (8) hoặc > SMA20 (5) / volume TB nhịp hồi 1H < SMA20 | 8 / 7 |
+| Phái sinh (15) | OI 4h tăng và giá 4h đi cùng chiều lệnh / funding cùng chiều < 0.01% (7) hoặc < 0.05% (4) | 8 / 7 |
+| Thị trường (10) | BTC 4H cùng xu hướng / coin mạnh hơn BTC 24h (SHORT: yếu hơn) | 5 / 5 |
+| Khoảng trống (5) | không có swing 1H/4H giữa entry và TP2 (5); vật cản sau TP1 (2) | 5 |
 
 Hạng: ≥ 80 là A, 70–79 là B, < 70 không gửi. Ngưỡng gửi: balanced 70, high_winrate 80, lệnh đuổi 75. Trọng số chỉnh lại theo dữ liệu backtest.
 
@@ -394,13 +413,20 @@ filters:
   adx_min: {balanced: 20, high_winrate: 25}
   btc_max_against_1h_pct: 2.0
   news_blackout_min: 30
-  min_rr_tp2: 2.0
+  min_rr_tp2: {balanced: 2.0, high_winrate: 1.5}
   max_sl_atr: 3.0
   cooldown_hours: 4
 scoring:
   min_score: {balanced: 70, high_winrate: 80, chase: 75}
   grade_a_min: 80
-  derivatives_weight: 15        # backtest bỏ thành phần này, quy về thang 100
+  points: {...}                 # điểm con, xem bảng §5.2; phái sinh = 15 → backtest quy về thang 100
+strategies:
+  trend_pullback:
+    pullback_lookback_1h: 3
+    rsi_pullback: [40, 50]      # SHORT: [50, 60]
+    rsi_block: 75               # SHORT: 25
+    ema_slope_lookback_4h: 5
+    strength_lookback_15m: 96   # 24h
 risk:
   risk_pct: 1.0
   chase_risk_pct: 0.5

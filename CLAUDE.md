@@ -96,4 +96,4 @@ Ghi nến dùng COPY qua kết nối asyncpg gốc (`repositories._asyncpg_conn`
 
 Giai đoạn 0 xong: khung `app/` (module nghiệp vụ mới có `__init__.py`), `config.py` đủ tham số SPEC §13 (đã chốt sàn Binance USD-M, ATR(1H), spread, phí), migration `0001` đã chạy và kiểm chứng trên TimescaleDB, Docker image chạy được.
 
-Giai đoạn 1 đang làm: nhánh dữ liệu xong (`app/data/`: tải lịch sử data.binance.vision, universe point-in-time, bù nến, thu OI/funding định kỳ qua scheduler). Nhánh chỉ báo xong (`app/indicators/`: core, structure, mtf, `add_indicators`). Tiếp theo: setup Trend pullback (bộ lọc, chấm điểm, entry/SL/TP) rồi backtest.
+Giai đoạn 1 đang làm: nhánh dữ liệu xong (`app/data/`: tải lịch sử data.binance.vision, universe point-in-time, bù nến, thu OI/funding định kỳ qua scheduler). Nhánh chỉ báo xong (`app/indicators/`: core, structure, mtf, `add_indicators`). Setup Trend pullback xong (`app/strategies/trend_pullback.py`: `build_context` + `evaluate`, `app/scoring/`). Tiếp theo: engine backtest (`backtest/`) dùng `evaluate` trên universe point-in-time.
