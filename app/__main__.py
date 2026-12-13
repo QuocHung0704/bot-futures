@@ -3,7 +3,7 @@
 Chạy trong một tiến trình:
 - Scheduler: OI/funding mỗi vài phút, universe + nến hằng ngày.
 - Live: WebSocket nến 15m + mark price → Position Monitor + Signal Engine (paper).
-Thông báo hiện ghi log (LogNotifier); Telegram được nối ở nhánh bot.
+- Bot Telegram (long polling) nếu đã cấu hình TELEGRAM_BOT_TOKEN; không có token thì chỉ ghi log.
 """
 
 import asyncio
@@ -13,6 +13,8 @@ import signal
 from loguru import logger
 
 from app import __version__
+from app.bot.app import create_bot, create_dispatcher, make_sender
+from app.bot.outbox import Outbox, TelegramNotifier
 from app.config import get_settings
 from app.data.exchange import create_exchange
 from app.live.runner import LiveApp
@@ -43,16 +45,38 @@ async def run() -> None:
             loop.add_signal_handler(sig, stop.set)
 
     ex = create_exchange()
-    live = LiveApp(settings, LogNotifier())
+    token = settings.telegram_bot_token.get_secret_value()
+    chat_id = settings.telegram_allowed_chat_id
+    bot = dp = outbox = None
+    if token and chat_id:
+        bot = create_bot(token)
+        outbox = Outbox(make_sender(bot, chat_id))
+        notifier = TelegramNotifier(outbox, lambda: live.settings, lambda s, p: live.decimals(s, p))
+    else:
+        logger.warning("Thiếu TELEGRAM_BOT_TOKEN/TELEGRAM_ALLOWED_CHAT_ID → chỉ ghi log")
+        notifier = LogNotifier()
+    live = LiveApp(settings, notifier)
     scheduler = create_scheduler(ex, after_daily=live.refresh_universe)
     scheduler.start()
     logger.info("Scheduler đã chạy: {}", ", ".join(j.id for j in scheduler.get_jobs()))
+    polling = None
     try:
         await live.start()
+        if bot is not None:
+            outbox.start()
+            dp = create_dispatcher(chat_id, live=live)
+            polling = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
+            await notifier.system_alert(
+                f"Bot đã khởi động (v{__version__}), quét {len(live.engine.universe)} cặp"
+            )
         await stop.wait()
     finally:
         logger.info("Đang dừng...")
         scheduler.shutdown(wait=False)
+        if polling is not None:
+            await dp.stop_polling()
+            await outbox.stop()
+            await bot.session.close()
         await live.stop()
         await ex.close()
         await get_engine().dispose()
