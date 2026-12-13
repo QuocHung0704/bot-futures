@@ -42,12 +42,13 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 - [x] Khối lượng `qty = equity × risk_pct / |entry − SL|`
 
 **Backtest** (`backtest/`)
-- [ ] Engine event-driven trên nến 15m, gọi đúng hàm trong `app/strategies/`
-- [ ] Mô phỏng vòng đời: hết hạn 4 nến 1H, chốt từng phần, SL hoà vốn, trailing EMA34 / Chandelier
-- [ ] Chi phí: phí taker/maker, funding, trượt giá 0.05–0.1%; TP và SL cùng nến → SL trước
-- [ ] Báo cáo: winrate, tỉ lệ chạm TP1, expectancy, profit factor, max drawdown, chuỗi thua; tách LONG/SHORT, hạng, nhóm coin
-- [ ] Walk-forward 70/30; kiểm tra độ bền EMA89 → EMA80/EMA100
-- [ ] CLI `python -m backtest.run --setup ... --mode ... --from ...`
+- [x] Engine event-driven trên nến 15m, gọi đúng hàm trong `app/strategies/`
+- [x] Mô phỏng vòng đời: hết hạn 4 nến 1H, chốt từng phần, SL hoà vốn, trailing EMA34 / Chandelier
+- [x] Chi phí: phí taker/maker, funding, trượt giá 0.05–0.1%; TP và SL cùng nến → SL trước
+- [x] Báo cáo: winrate, tỉ lệ chạm TP1, expectancy, profit factor, max drawdown, chuỗi thua; tách LONG/SHORT, hạng, nhóm coin
+- [x] Code walk-forward 70/30 + tuỳ chọn `--ema` kiểm tra độ bền
+- [ ] Chạy backtest đầy đủ trên universe point-in-time (2 mức trượt giá, EMA80/100)
+- [x] CLI `python -m backtest.run --setup ... --mode ... --from ...`
 - [ ] **Cổng:** expectancy sau phí ≥ +0.2R trên phần dữ liệu kiểm tra
 
 ## Giai đoạn 2 — Bot Telegram + paper trading (1–2 tuần code, 4–8 tuần chạy)

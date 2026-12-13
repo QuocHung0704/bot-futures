@@ -73,7 +73,8 @@ uv run python -m app.data gaps --fix # báo cáo và bù nến thiếu
 uv run python -m app.data derivatives
 uv run pytest -q                     # test marker `db` cần postgres đang chạy (tự skip nếu không)
 uv run ruff check . && uv run ruff format .
-uv run python -m backtest.run --setup trend_pullback --mode balanced --from 2025-01-01  # chưa có
+uv run python -m backtest.run --setup trend_pullback --mode balanced   # universe point-in-time
+uv run python -m backtest.run --symbols BTCUSDT,ETHUSDT --ema 34,100,200 --slippage 0.1
 ```
 
 Schema DB: models ở `app/storage/models.py`, enum ở `app/storage/enums.py`; migration viết tay (giá trị enum chép cứng trong migration). Khi đổi model phải thêm migration mới và kiểm tra bằng `uv run alembic check`. Hypertable tạo với `create_default_indexes => FALSE` (khoá chính ghép đã đủ, và để `alembic check` không báo lệch).
@@ -96,4 +97,4 @@ Ghi nến dùng COPY qua kết nối asyncpg gốc (`repositories._asyncpg_conn`
 
 Giai đoạn 0 xong: khung `app/` (module nghiệp vụ mới có `__init__.py`), `config.py` đủ tham số SPEC §13 (đã chốt sàn Binance USD-M, ATR(1H), spread, phí), migration `0001` đã chạy và kiểm chứng trên TimescaleDB, Docker image chạy được.
 
-Giai đoạn 1 đang làm: nhánh dữ liệu xong (`app/data/`: tải lịch sử data.binance.vision, universe point-in-time, bù nến, thu OI/funding định kỳ qua scheduler). Nhánh chỉ báo xong (`app/indicators/`: core, structure, mtf, `add_indicators`). Setup Trend pullback xong (`app/strategies/trend_pullback.py`: `build_context` + `evaluate`, `app/scoring/`). Tiếp theo: engine backtest (`backtest/`) dùng `evaluate` trên universe point-in-time.
+Giai đoạn 1 đang làm: nhánh dữ liệu xong (`app/data/`: tải lịch sử data.binance.vision, universe point-in-time, bù nến, thu OI/funding định kỳ qua scheduler). Nhánh chỉ báo xong (`app/indicators/`: core, structure, mtf, `add_indicators`). Setup Trend pullback xong (`app/strategies/trend_pullback.py`: `build_context` + `evaluate`, `app/scoring/`). Engine backtest xong (`backtest/`: simulator, metrics, engine, run). Tiếp theo: chạy backtest đầy đủ và cải thiện setup tới khi qua cổng (out-of-sample expectancy ≥ +0.2R).

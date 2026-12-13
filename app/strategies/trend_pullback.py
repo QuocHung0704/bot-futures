@@ -35,11 +35,11 @@ TRIGGER_TF = Timeframe.M15
 # --- Đặc trưng từng khung (tính trên khung đó, trước khi ghép) -----------------
 def _trend_cols(df: pd.DataFrame, slope_lookback: int) -> pd.DataFrame:
     out = pd.DataFrame(index=df.index)
-    out["trend_long"] = (df["close"] > df["ema89"]) & (df["ema89"] > df["ema200"])
-    out["trend_short"] = (df["close"] < df["ema89"]) & (df["ema89"] < df["ema200"])
-    out["aligned_long"] = (df["ema34"] > df["ema89"]) & (df["ema89"] > df["ema200"])
-    out["aligned_short"] = (df["ema34"] < df["ema89"]) & (df["ema89"] < df["ema200"])
-    slope = df["ema89"] - df["ema89"].shift(slope_lookback)
+    out["trend_long"] = (df["close"] > df["ema_mid"]) & (df["ema_mid"] > df["ema_slow"])
+    out["trend_short"] = (df["close"] < df["ema_mid"]) & (df["ema_mid"] < df["ema_slow"])
+    out["aligned_long"] = (df["ema_fast"] > df["ema_mid"]) & (df["ema_mid"] > df["ema_slow"])
+    out["aligned_short"] = (df["ema_fast"] < df["ema_mid"]) & (df["ema_mid"] < df["ema_slow"])
+    slope = df["ema_mid"] - df["ema_mid"].shift(slope_lookback)
     out["slope_long"], out["slope_short"] = slope > 0, slope < 0
     return out
 
@@ -54,9 +54,13 @@ def features_1h(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
     def any_n(cond: pd.Series) -> pd.Series:
         return cond.astype(float).rolling(n, min_periods=1).max() > 0
 
-    up_ema, dn_ema = df["ema34"] > df["ema89"], df["ema34"] < df["ema89"]
-    out["pb_ema_long"] = any_n(up_ema & (df["low"] <= df["ema34"]) & (df["close"] >= df["ema89"]))
-    out["pb_ema_short"] = any_n(dn_ema & (df["high"] >= df["ema34"]) & (df["close"] <= df["ema89"]))
+    up_ema, dn_ema = df["ema_fast"] > df["ema_mid"], df["ema_fast"] < df["ema_mid"]
+    out["pb_ema_long"] = any_n(
+        up_ema & (df["low"] <= df["ema_fast"]) & (df["close"] >= df["ema_mid"])
+    )
+    out["pb_ema_short"] = any_n(
+        dn_ema & (df["high"] >= df["ema_fast"]) & (df["close"] <= df["ema_mid"])
+    )
     fl_lo, fl_hi = fib_zone(
         df["swing_low"], df["swing_high"], Side.LONG, settings.indicators.fib_zone
     )
@@ -77,7 +81,7 @@ def features_1h(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
     out["quiet_pullback"] = df["volume"].rolling(n, min_periods=1).mean() < df["vol_sma"]
     out["structure_long"] = structure_intact(df, Side.LONG)
     out["structure_short"] = structure_intact(df, Side.SHORT)
-    keep = ["open_time", "close", "rsi", "atr", "swing_high", "swing_low"]
+    keep = ["open_time", "close", "rsi", "atr", "ema_fast", "ema_mid", "swing_high", "swing_low"]
     return df[keep].join(out)
 
 

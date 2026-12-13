@@ -15,13 +15,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.storage.enums import Mode, Timeframe
 
 
-class ByMode[T](BaseModel):
-    """Giá trị khác nhau theo chế độ balanced / high_winrate."""
+class ByModeFloat(BaseModel):
+    """Giá trị khác nhau theo chế độ balanced / high_winrate.
 
-    balanced: T
-    high_winrate: T
+    Lớp cụ thể (không generic) để Settings pickle được khi gửi sang tiến trình con.
+    """
 
-    def get(self, mode: Mode) -> T:
+    balanced: float
+    high_winrate: float
+
+    def get(self, mode: Mode) -> float:
         return self.balanced if mode is Mode.BALANCED else self.high_winrate
 
 
@@ -58,11 +61,11 @@ class IndicatorsCfg(BaseModel):
 
 
 class FiltersCfg(BaseModel):
-    adx_min: ByMode[float] = ByMode[float](balanced=20, high_winrate=25)
+    adx_min: ByModeFloat = ByModeFloat(balanced=20, high_winrate=25)
     btc_max_against_1h_pct: float = 2.0
     news_blackout_min: int = 30
     # R:R tối thiểu tới TP2, theo chế độ (khớp TP2 của từng chế độ: 2R / 1.5R).
-    min_rr_tp2: ByMode[float] = ByMode[float](balanced=2.0, high_winrate=1.5)
+    min_rr_tp2: ByModeFloat = ByModeFloat(balanced=2.0, high_winrate=1.5)
     max_sl_atr: float = 3.0
     cooldown_hours: float = 4
 
@@ -144,7 +147,7 @@ class EntryCfg(BaseModel):
 
 
 class SlCfg(BaseModel):
-    buffer_atr: ByMode[float] = ByMode[float](balanced=0.3, high_winrate=0.5)
+    buffer_atr: ByModeFloat = ByModeFloat(balanced=0.3, high_winrate=0.5)
     min_atr_high_winrate: float = 2.0
 
 
@@ -164,7 +167,8 @@ class TrailingCfg(BaseModel):
 
 class TpCfg(BaseModel):
     balanced: TpProfile = TpProfile(tp1_r=1.0, tp1_close=0.4, tp2_r=2.0, tp2_close=0.3, tp3_r=3.0)
-    high_winrate: TpProfile = TpProfile(tp1_r=0.7, tp1_close=0.5, tp2_r=1.5)
+    # high_winrate: SPEC không ghi % chốt ở TP2 → mặc định 30% (50/30/20), phần còn lại trailing.
+    high_winrate: TpProfile = TpProfile(tp1_r=0.7, tp1_close=0.5, tp2_r=1.5, tp2_close=0.3)
     trailing: TrailingCfg = TrailingCfg()
 
     def get(self, mode: Mode) -> TpProfile:
@@ -227,6 +231,14 @@ class CostsCfg(BaseModel):
     taker_pct: float = 0.05  # Binance USD-M VIP0
     maker_pct: float = 0.02
     slippage_pct: tuple[float, float] = (0.05, 0.1)  # mỗi chiều (backtest chạy cả 2 mức)
+    # Backtest không có lịch sử funding → giả định trả 0.01%/8h cho mọi lệnh (bảo thủ).
+    funding_pct_8h: float = 0.01
+
+
+class BacktestCfg(BaseModel):
+    structure_exits: bool = True  # cắt lệnh khi phá cấu trúc (SPEC §8) như khi chạy thật
+    walk_forward_split: float = 0.7  # 70% đầu in-sample, 30% sau out-of-sample
+    gate_expectancy_r: float = 0.2  # cổng qua giai đoạn 1 (trên phần out-of-sample)
 
 
 class Settings(BaseSettings):
@@ -266,6 +278,7 @@ class Settings(BaseSettings):
     stats: StatsCfg = StatsCfg()
     costs: CostsCfg = CostsCfg()
     data: DataCfg = DataCfg()
+    backtest: BacktestCfg = BacktestCfg()
 
     # Giá trị theo chế độ hiện tại
     @property

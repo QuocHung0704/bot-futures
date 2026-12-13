@@ -9,3 +9,5 @@ __pycache__/
 # Chỉ thư mục data/ ở gốc (dữ liệu tải về), không phải app/data/
 /data/
 *.log
+# Kết quả backtest
+/backtest/results/
