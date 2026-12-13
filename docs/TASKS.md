@@ -24,14 +24,14 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 - [x] Universe point-in-time theo tháng (`universe_snapshots`) chống survivorship bias
 - [ ] Chạy tải đầy đủ 2 năm (từ 2024-12-01) và kiểm tra gap
 - [x] Kiểm tra timestamp liên tục, phát hiện và bù nến thiếu
-- [ ] Ghép đa khung không look-ahead (chỉ dùng nến khung lớn đã đóng) + test chống look-ahead
+- [x] Ghép đa khung không look-ahead (chỉ dùng nến khung lớn đã đóng) + test chống look-ahead
 - [x] Bắt đầu thu OI/funding định kỳ ngay để tích luỹ dữ liệu phái sinh
 
 **Chỉ báo** (`app/indicators/`) — hàm thuần, test so với giá trị tham chiếu
-- [ ] EMA, RSI, MACD histogram, ADX, ATR
-- [ ] Bollinger + BB width, volume SMA20, volume z-score
-- [ ] Swing high/low fractal (chỉ xác nhận sau N nến bên phải → tránh look-ahead)
-- [ ] Fibonacci 0.5–0.618, cấu trúc HH-HL, nến engulfing
+- [x] EMA, RSI, MACD histogram, ADX, ATR
+- [x] Bollinger + BB width, volume SMA20, volume z-score
+- [x] Swing high/low fractal (chỉ xác nhận sau N nến bên phải → tránh look-ahead)
+- [x] Fibonacci 0.5–0.618, cấu trúc HH-HL, nến engulfing
 
 **Setup + chấm điểm** (`app/strategies/`, `app/scoring/`)
 - [ ] Kiểu dữ liệu `SignalCandidate` — đầu ra chung của mọi strategy

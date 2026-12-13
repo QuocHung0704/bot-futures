@@ -53,7 +53,8 @@ class IndicatorsCfg(BaseModel):
     bb: BollingerCfg = BollingerCfg()
     volume_sma: int = 20
     volume_zscore_window: int = 20
-    swing_fractal: int = 3
+    swing_fractal: int = 3  # swing chỉ được xác nhận sau N nến bên phải
+    fib_zone: tuple[float, float] = (0.5, 0.618)  # vùng pullback Fibonacci
 
 
 class FiltersCfg(BaseModel):
