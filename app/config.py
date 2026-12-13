@@ -61,7 +61,8 @@ class FiltersCfg(BaseModel):
     adx_min: ByMode[float] = ByMode[float](balanced=20, high_winrate=25)
     btc_max_against_1h_pct: float = 2.0
     news_blackout_min: int = 30
-    min_rr_tp2: float = 2.0
+    # R:R tối thiểu tới TP2, theo chế độ (khớp TP2 của từng chế độ: 2R / 1.5R).
+    min_rr_tp2: ByMode[float] = ByMode[float](balanced=2.0, high_winrate=1.5)
     max_sl_atr: float = 3.0
     cooldown_hours: float = 4
 
@@ -72,12 +73,64 @@ class MinScoreCfg(BaseModel):
     chase: int = 75
 
 
+class ScorePoints(BaseModel):
+    """Điểm từng tiêu chí con của bảng điểm SPEC §5.2 (tổng tối đa = 100)."""
+
+    # Sức mạnh xu hướng 4H (20)
+    trend_alignment: int = 8  # EMA34 > EMA89 > EMA200 (SHORT: ngược lại)
+    trend_ema_slope: int = 4  # EMA89 4H dốc theo hướng lệnh
+    trend_adx_strong: int = 8  # ADX 4H > adx_strong
+    trend_adx_ok: int = 4  # ADX 4H trong [adx_min, adx_strong]
+    adx_strong: float = 25
+    # Chất lượng vùng vào (20)
+    zone_ema: int = 8  # pullback chạm vùng EMA34–EMA89 1H
+    zone_fib: int = 6  # pullback chạm vùng Fibonacci 1H
+    zone_structure: int = 6  # cấu trúc HH-HL (SHORT: LH-LL) 1H còn nguyên
+    # Động lượng trigger (15)
+    momentum_rsi: int = 7  # RSI 1H hồi về vùng 40–50 (SHORT: 50–60)
+    momentum_macd: int = 8  # MACD histogram 15m đổi chiều
+    momentum_engulfing_only: int = 4  # chỉ có nến engulfing, MACD chưa đổi chiều
+    # Volume (15)
+    volume_trigger_strong: int = 8  # nến trigger ≥ volume_strong_mult × SMA20
+    volume_trigger_ok: int = 5  # nến trigger > SMA20
+    volume_strong_mult: float = 1.5
+    volume_pullback_quiet: int = 7  # nhịp hồi 1H volume dưới SMA20
+    # Phái sinh (15) — backtest không có dữ liệu → bỏ và quy về thang 100
+    deriv_oi: int = 8  # OI 4h tăng cùng chiều giá
+    deriv_funding_low: int = 7  # funding cùng chiều lệnh < funding_low_pct
+    deriv_funding_ok: int = 4  # funding cùng chiều lệnh < anomaly.funding_extreme_pct
+    funding_low_pct: float = 0.01
+    # Đồng thuận thị trường (10)
+    market_btc_trend: int = 5  # BTC 4H cùng xu hướng
+    market_rel_strength: int = 5  # coin mạnh hơn BTC 24h (SHORT: yếu hơn)
+    # Khoảng trống tới TP (5)
+    room_clear: int = 5  # không có swing 1H/4H chắn giữa entry và TP2
+    room_after_tp1: int = 2  # có vật cản nhưng nằm sau TP1
+
+
 class ScoringCfg(BaseModel):
     min_score: MinScoreCfg = MinScoreCfg()
     grade_a_min: int = 80
-    # Trọng số thành phần "Phái sinh" (OI, funding). Backtest không có OI lịch sử nên bỏ
-    # thành phần này và quy điểm về thang 100: điểm × 100 / (100 − derivatives_weight).
-    derivatives_weight: int = 15
+    points: ScorePoints = ScorePoints()
+
+    @property
+    def derivatives_weight(self) -> int:
+        """Điểm tối đa phần Phái sinh. Backtest bỏ phần này: điểm × 100 / (100 − weight)."""
+        return self.points.deriv_oi + self.points.deriv_funding_low
+
+
+class TrendPullbackCfg(BaseModel):
+    """Tham số setup Trend pullback (SPEC §4.1). Luật viết cho LONG, SHORT đối xứng."""
+
+    pullback_lookback_1h: int = 3  # xét pullback trong N nến 1H gần nhất
+    rsi_pullback: tuple[float, float] = (40, 50)  # RSI 1H hồi về vùng này (SHORT: 50–60)
+    rsi_block: float = 75  # không LONG nếu RSI 1H > 75 (SHORT: < 25)
+    ema_slope_lookback_4h: int = 5  # độ dốc EMA89 4H so với N nến trước
+    strength_lookback_15m: int = 96  # 24h = 96 nến 15m, so sức mạnh với BTC
+
+
+class StrategiesCfg(BaseModel):
+    trend_pullback: TrendPullbackCfg = TrendPullbackCfg()
 
 
 class RiskCfg(BaseModel):
@@ -202,6 +255,7 @@ class Settings(BaseSettings):
     indicators: IndicatorsCfg = IndicatorsCfg()
     filters: FiltersCfg = FiltersCfg()
     scoring: ScoringCfg = ScoringCfg()
+    strategies: StrategiesCfg = StrategiesCfg()
     risk: RiskCfg = RiskCfg()
     entry: EntryCfg = EntryCfg()
     sl: SlCfg = SlCfg()
@@ -217,6 +271,10 @@ class Settings(BaseSettings):
     @property
     def adx_min(self) -> float:
         return self.filters.adx_min.get(self.mode)
+
+    @property
+    def min_rr_tp2(self) -> float:
+        return self.filters.min_rr_tp2.get(self.mode)
 
     @property
     def min_score(self) -> int:
