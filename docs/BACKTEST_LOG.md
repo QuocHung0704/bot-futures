@@ -24,3 +24,48 @@ Kết luận:
 - Luật cắt "nến 1H đóng dưới EMA giữa" nằm ngay cạnh vùng vào lệnh (pullback về EMA34–EMA89) nên cắt rất nhiều lệnh (cắt 316–424/600). Cần thử phiên bản chỉ cắt khi thủng swing tạo setup.
 - Hạng A không tốt hơn hạng B → bảng điểm chưa có giá trị phân loại.
 - Chưa biến thể nào qua cổng (+0.2R out-of-sample). Cần chạy trên toàn universe trước khi chỉnh thêm.
+
+## 2026-12-13 — Thử tăng winrate, BTC/ETH/SOL (cùng khoảng thời gian)
+
+Tham số mới (mặc định tắt = SPEC gốc): `exits.cut_15m_swing`, `exits.cut_1h_ema_mid`, `exits.cut_1h_swing`; `strategies.trend_pullback.require_1d_trend`, `require_btc_trend`, `require_ema_and_fib`, `macd_trigger_only`, `require_reclaim_ema_fast`.
+
+Vòng 1 — luật cắt lệnh:
+
+| Biến thể | Lệnh | WR | E | IS E | OOS E |
+| --- | --- | --- | --- | --- | --- |
+| B (mặc định) | 645 | 34.1% | −0.220 | −0.232 | −0.199 |
+| bỏ cắt theo EMA giữa 1H | 633 | 36.3% | −0.222 | −0.232 | −0.206 |
+| chỉ cắt khi 1H thủng swing | 475 | 45.9% | −0.238 | −0.273 | −0.170 |
+| min SL 1.5 | 595 | 32.8% | −0.118 | −0.108 | −0.135 |
+| min SL 1.5 + chỉ cắt khi 1H thủng swing (**nền vòng 2**) | 427 | 44.5% | −0.150 | −0.171 | −0.108 |
+
+Vòng 2 — từng điều kiện trên nền:
+
+| Thay đổi | Lệnh | WR | E | IS E | OOS E |
+| --- | --- | --- | --- | --- | --- |
+| nền | 427 | 44.5% | −0.150 | −0.171 | −0.108 |
+| 1D cùng xu hướng | 217 | 47.9% | −0.128 | −0.113 | −0.161 |
+| BTC cùng xu hướng | 385 | 43.6% | −0.161 | −0.175 | −0.135 |
+| chạm cả EMA và Fib | 294 | 46.9% | −0.162 | −0.198 | −0.094 |
+| chỉ trigger MACD | 327 | 48.6% | −0.084 | −0.060 | −0.126 |
+| nến trigger đóng lại trên EMA nhanh 1H | 338 | 49.1% | −0.090 | −0.096 | −0.079 |
+| ADX ≥ 25 | 364 | 44.8% | −0.114 | −0.112 | −0.119 |
+| điểm ≥ 80 | 153 | 44.4% | −0.174 | −0.074 | −0.392 |
+| TP1 0.7R chốt 50% | 475 | 52.0% | −0.142 | −0.159 | −0.111 |
+| TP1 0.5R chốt 50% | 521 | 58.2% | −0.135 | −0.129 | −0.146 |
+
+Vòng 3 — kết hợp:
+
+| Tổ hợp | Lệnh | WR | E | IS E | OOS E |
+| --- | --- | --- | --- | --- | --- |
+| MACD + reclaim | 252 | 52.4% | −0.024 | +0.029 | −0.110 |
+| + ADX25 | 212 | 50.9% | −0.029 | +0.061 | −0.163 |
+| + ADX25 + 1D | 99 | 54.5% | +0.028 | +0.115 | −0.181 (29 lệnh) |
+| MACD + reclaim, TP1 0.7R | 273 | 58.2% | −0.062 | −0.027 | −0.115 |
+| + ADX25 + 1D, TP1 0.7R | 104 | 60.6% | −0.026 | +0.059 | −0.219 (32 lệnh) |
+
+Kết luận:
+- Winrate tăng được rõ (34% → 52–60%) nhờ: chỉ cắt khi thủng swing 1H, nến trigger đóng lại trên EMA nhanh 1H, chỉ trigger MACD, TP1 gần hơn.
+- Expectancy in-sample lên dương khi thêm bộ lọc, nhưng out-of-sample xấu đi → overfit trên mẫu nhỏ. Chưa tổ hợp nào qua cổng.
+- Cải thiện cả IS lẫn OOS so với nền: "nến trigger đóng lại trên EMA nhanh 1H". TP1 gần hơn tăng winrate, giữ nguyên expectancy.
+- Phải kiểm chứng trên toàn universe (462 cặp) trước khi sửa SPEC.

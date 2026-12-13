@@ -226,10 +226,15 @@ def simulate_trade(
                 exit_idx = i
                 break
         elif settings.backtest.structure_exits:
-            below_low = s * (cl - recent_swing) < 0 and s * (cl - bars.ema_fast_1h[i]) < 0
+            ex = settings.exits
+            below_low = (
+                ex.cut_15m_swing
+                and s * (cl - recent_swing) < 0
+                and s * (cl - bars.ema_fast_1h[i]) < 0
+            )
             broke_1h = hour_close and (
-                s * (bars.close_1h[i] - bars.ema_mid_1h[i]) < 0
-                or s * (bars.close_1h[i] - L.structure_level) < 0
+                (ex.cut_1h_ema_mid and s * (bars.close_1h[i] - bars.ema_mid_1h[i]) < 0)
+                or (ex.cut_1h_swing and s * (bars.close_1h[i] - L.structure_level) < 0)
             )
             if below_low or broke_1h:
                 close_part(remaining, cl)

@@ -133,6 +133,12 @@ class TrendPullbackCfg(BaseModel):
     rsi_block: float = 75  # không LONG nếu RSI 1H > 75 (SHORT: < 25)
     ema_slope_lookback_4h: int = 5  # độ dốc EMA89 4H so với N nến trước
     strength_lookback_15m: int = 96  # 24h = 96 nến 15m, so sức mạnh với BTC
+    # Điều kiện vào lệnh bổ sung (mặc định tắt = đúng SPEC gốc; bật để thử tăng winrate)
+    require_1d_trend: bool = False  # 1D cùng xu hướng
+    require_btc_trend: bool = False  # BTC 4H cùng xu hướng
+    require_ema_and_fib: bool = False  # pullback chạm CẢ vùng EMA và vùng Fibonacci
+    macd_trigger_only: bool = False  # chỉ nhận trigger MACD, bỏ engulfing đơn lẻ
+    require_reclaim_ema_fast: bool = False  # nến trigger đóng lại trên EMA nhanh 1H (SHORT: dưới)
 
 
 class StrategiesCfg(BaseModel):
@@ -240,6 +246,14 @@ class CostsCfg(BaseModel):
     funding_pct_8h: float = 0.01
 
 
+class ExitsCfg(BaseModel):
+    """Luật cắt lệnh khi phá cấu trúc (SPEC §8), dùng chung backtest và Position Monitor."""
+
+    cut_15m_swing: bool = True  # 15m đóng dưới đáy swing 15m sau entry + dưới EMA nhanh 1H
+    cut_1h_ema_mid: bool = True  # nến 1H đóng dưới EMA giữa 1H
+    cut_1h_swing: bool = True  # nến 1H đóng dưới swing 1H tạo setup
+
+
 class BacktestCfg(BaseModel):
     structure_exits: bool = True  # cắt lệnh khi phá cấu trúc (SPEC §8) như khi chạy thật
     walk_forward_split: float = 0.7  # 70% đầu in-sample, 30% sau out-of-sample
@@ -283,6 +297,7 @@ class Settings(BaseSettings):
     stats: StatsCfg = StatsCfg()
     costs: CostsCfg = CostsCfg()
     data: DataCfg = DataCfg()
+    exits: ExitsCfg = ExitsCfg()
     backtest: BacktestCfg = BacktestCfg()
 
     # Giá trị theo chế độ hiện tại

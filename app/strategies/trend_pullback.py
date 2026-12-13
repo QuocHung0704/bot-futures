@@ -87,7 +87,8 @@ def features_1h(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
 
 def features_4h(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
     trend = _trend_cols(df, settings.strategies.trend_pullback.ema_slope_lookback_4h)
-    return df[["open_time", "close", "adx", "swing_high", "swing_low"]].join(trend)
+    cols = ["open_time", "close", "adx", "atr", "ema_fast", "ema_mid", "swing_high", "swing_low"]
+    return df[cols].join(trend)
 
 
 def features_1d(df: pd.DataFrame, settings: Settings) -> pd.DataFrame:
@@ -117,6 +118,9 @@ def build_context(
     ctx = ctx.copy()
     # Swing 15m đã xác nhận (dùng cho luật cắt lệnh "đáy/đỉnh 15m gần nhất sau entry")
     ctx["swing_low_15m"], ctx["swing_high_15m"] = m15["swing_low"], m15["swing_high"]
+    # Đặc trưng 15m bổ sung (phân tích chất lượng vào lệnh)
+    for col in ("rsi", "atr", "adx", "bb_width", "vol_z"):
+        ctx[f"{col}_15m"] = m15[col]
     hist, prev = m15["macd_hist"], m15["macd_hist"].shift(1)
     ctx["trig_macd_long"] = (hist > 0) & (prev <= 0)
     ctx["trig_macd_short"] = (hist < 0) & (prev >= 0)
@@ -181,16 +185,28 @@ def _merge_derivatives(ctx: pd.DataFrame, deriv: pd.DataFrame) -> pd.DataFrame:
 
 # --- Điều kiện setup (vector hoá) ----------------------------------------------
 def setup_mask(ctx: pd.DataFrame, side: Side, settings: Settings) -> pd.Series:
+    cfg = settings.strategies.trend_pullback
     s = side.value.lower()
-    trend = ctx[f"4h_trend_{s}"].fillna(False).astype(bool) & (ctx["4h_adx"] >= settings.adx_min)
-    pullback = ctx[f"1h_pb_ema_{s}"].fillna(False).astype(bool) | ctx[f"1h_pb_fib_{s}"].fillna(
-        False
-    ).astype(bool)
-    rsi_ok = ctx[f"1h_rsi_pb_{s}"].fillna(False).astype(bool) & ~ctx[f"1h_rsi_block_{s}"].fillna(
-        True
-    ).astype(bool)
-    trigger = ctx[f"trig_macd_{s}"] | ctx[f"trig_engulf_{s}"]
-    return trend & pullback & rsi_ok & trigger
+    sign = 1 if side is Side.LONG else -1
+
+    def b(col: str) -> pd.Series:
+        return ctx[col].fillna(False).astype(bool)
+
+    trend = b(f"4h_trend_{s}") & (ctx["4h_adx"] >= settings.adx_min)
+    ema_pb, fib_pb = b(f"1h_pb_ema_{s}"), b(f"1h_pb_fib_{s}")
+    pullback = (ema_pb & fib_pb) if cfg.require_ema_and_fib else (ema_pb | fib_pb)
+    rsi_ok = b(f"1h_rsi_pb_{s}") & ~ctx[f"1h_rsi_block_{s}"].fillna(True).astype(bool)
+    trigger = b(f"trig_macd_{s}")
+    if not cfg.macd_trigger_only:
+        trigger |= b(f"trig_engulf_{s}")
+    mask = trend & pullback & rsi_ok & trigger
+    if cfg.require_1d_trend:
+        mask &= b(f"1d_trend_{s}")
+    if cfg.require_btc_trend:
+        mask &= b(f"btc_4h_trend_{s}")
+    if cfg.require_reclaim_ema_fast:
+        mask &= sign * (ctx["close"] - ctx["1h_ema_fast"]) > 0
+    return mask
 
 
 def evaluate(
