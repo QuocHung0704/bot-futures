@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.config import Settings, get_settings
+from app.storage import db
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST_DB = "trendguard_test"
@@ -50,7 +51,7 @@ def db_url() -> Iterator[str]:
     test_url = url.set(database=TEST_DB).render_as_string(hide_password=False)
     old = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = test_url
-    get_settings.cache_clear()
+    _clear_caches()
     try:
         command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
         yield test_url
@@ -59,7 +60,14 @@ def db_url() -> Iterator[str]:
             os.environ.pop("DATABASE_URL", None)
         else:
             os.environ["DATABASE_URL"] = old
-        get_settings.cache_clear()
+        _clear_caches()
+
+
+def _clear_caches() -> None:
+    """Settings/engine dùng chung có cache → xoá để trỏ đúng DB test."""
+    get_settings.cache_clear()
+    db.get_engine.cache_clear()
+    db.get_sessionmaker.cache_clear()
 
 
 @pytest.fixture
@@ -73,6 +81,26 @@ async def db_session(db_url: str) -> AsyncIterator[AsyncSession]:
     finally:
         async with engine.begin() as conn:
             await conn.exec_driver_sql(
-                "TRUNCATE candles, symbols, universe_snapshots, derivatives_snapshots"
+                "TRUNCATE candles, symbols, universe_snapshots, derivatives_snapshots, "
+                "signals, signal_events"
             )
         await engine.dispose()
+        await db.get_engine().dispose()  # engine dùng chung gắn với event loop của test
+
+
+_TABLES = "candles, symbols, universe_snapshots, derivatives_snapshots, signals, signal_events"
+
+
+@pytest.fixture
+async def clean_db(db_url: str) -> AsyncIterator[str]:
+    """DB test sạch trước và sau test (cho code dùng `session_scope()` dùng chung)."""
+    engine = create_async_engine(db_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql(f"TRUNCATE {_TABLES}")
+        yield db_url
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql(f"TRUNCATE {_TABLES}")
+    finally:
+        await engine.dispose()
+        await db.get_engine().dispose()

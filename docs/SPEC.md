@@ -351,6 +351,13 @@ Modular monolith: một app Python + PostgreSQL + Redis trong docker compose.
 
 Nguyên tắc: hướng sự kiện (chạy khi nến đóng, không polling); lưu trước, gửi sau.
 
+Triển khai hiện tại (giai đoạn 2):
+- WebSocket `wss://fstream.binance.com/market/stream` (URL cũ `/stream` kết nối được nhưng không gửi dữ liệu): `<cặp>@kline_15m` + `!markPrice@arr@1s`. Không có tin trong 30 giây → kết nối lại; sau khi kết nối lại bù nến thiếu bằng REST.
+- Nến 1h/4h/1d gộp từ 15m tại máy (không subscribe khung lớn).
+- Mỗi mốc 15m: chờ nến các cặp về (tối đa 10 giây) → Position Monitor xét trước → Signal Engine.
+- Vòng đời lệnh dùng chung một lõi cho live và backtest (`app/signals/lifecycle.py`); live dùng mark price cho TP/SL.
+- Chưa dùng Redis: cooldown/trùng lệnh tra Postgres, trạng thái lệnh trong RAM được dựng lại từ `signal_events` khi khởi động.
+
 ### Schema đề xuất
 
 ```sql

@@ -1,7 +1,9 @@
 """Entrypoint: `python -m app`.
 
-Hiện chạy scheduler thu thập dữ liệu (OI/funding mỗi vài phút, universe + nến hằng ngày).
-Signal engine, position monitor, Telegram bot sẽ được nối vào đây ở các giai đoạn sau.
+Chạy trong một tiến trình:
+- Scheduler: OI/funding mỗi vài phút, universe + nến hằng ngày.
+- Live: WebSocket nến 15m + mark price → Position Monitor + Signal Engine (paper).
+Thông báo hiện ghi log (LogNotifier); Telegram được nối ở nhánh bot.
 """
 
 import asyncio
@@ -13,7 +15,9 @@ from loguru import logger
 from app import __version__
 from app.config import get_settings
 from app.data.exchange import create_exchange
+from app.live.runner import LiveApp
 from app.log import setup_logging
+from app.notify import LogNotifier
 from app.scheduler import create_scheduler
 from app.storage.db import get_engine
 
@@ -39,14 +43,17 @@ async def run() -> None:
             loop.add_signal_handler(sig, stop.set)
 
     ex = create_exchange()
-    scheduler = create_scheduler(ex)
+    live = LiveApp(settings, LogNotifier())
+    scheduler = create_scheduler(ex, after_daily=live.refresh_universe)
     scheduler.start()
     logger.info("Scheduler đã chạy: {}", ", ".join(j.id for j in scheduler.get_jobs()))
     try:
+        await live.start()
         await stop.wait()
     finally:
         logger.info("Đang dừng...")
         scheduler.shutdown(wait=False)
+        await live.stop()
         await ex.close()
         await get_engine().dispose()
 

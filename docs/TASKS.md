@@ -53,12 +53,12 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 
 ## Giai đoạn 2 — Bot Telegram + paper trading (1–2 tuần code, 4–8 tuần chạy)
 
-- [ ] Collector realtime: WebSocket nến + mark price, sự kiện "nến đã đóng", reconnect, heartbeat
+- [x] Collector realtime: WebSocket nến + mark price, sự kiện "nến đã đóng", reconnect, heartbeat
 - [ ] Scheduler: OI/funding định kỳ, universe hằng ngày, báo cáo ngày
-- [ ] Redis: nến mới nhất, khoá cooldown (TTL), trạng thái lệnh mở
-- [ ] Signal Engine: nến đóng → chỉ báo → lọc → điểm → **lưu DB rồi mới gửi**
-- [ ] State machine (`app/signals/`): bảng chuyển hợp lệ, ghi `signal_events`, test mọi chuyển
-- [ ] Position Monitor: chạm entry/TP/SL theo mark price, hết hạn, tính `result_r` sau phí
+- [ ] Redis: chưa cần (cooldown/trùng lệnh tra Postgres; trạng thái lệnh dựng lại từ DB)
+- [x] Signal Engine: nến đóng → chỉ báo → lọc → điểm → **lưu DB rồi mới gửi**
+- [x] State machine (`app/signals/`): bảng chuyển hợp lệ, ghi `signal_events`, test mọi chuyển
+- [x] Position Monitor: chạm entry/TP/SL theo mark price, hết hạn, tính `result_r` sau phí
 - [ ] Bot aiogram: chỉ phản hồi `TELEGRAM_ALLOWED_CHAT_ID`; /status /active /pause /resume /settings
 - [ ] Hàng đợi gửi có ưu tiên (~1 tin/giây), xử lý 429 `retry_after`, reply vào tin gốc
 - [ ] Formatter theo mẫu tin nhắn SPEC §11 (giờ VN)

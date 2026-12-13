@@ -4,6 +4,7 @@
 - Hằng ngày lúc `data.universe_refresh_utc`: cập nhật universe, bù nến mới cho universe + BTC.
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -29,15 +30,20 @@ async def job_derivatives(ex: Any) -> None:
         logger.exception("Job phái sinh lỗi")
 
 
-async def job_daily(ex: Any) -> None:
+async def job_daily(ex: Any, after: Callable[[], Awaitable[None]] | None = None) -> None:
     try:
         symbols = await refresh_live_universe(ex)
         await history.sync_tail(sorted(set(symbols) | {history.BTC}), history.ALL_TFS)
+        if after is not None:
+            await after()
     except Exception:  # noqa: BLE001
         logger.exception("Job hằng ngày lỗi")
 
 
-def create_scheduler(ex: Any) -> AsyncIOScheduler:
+def create_scheduler(
+    ex: Any, after_daily: Callable[[], Awaitable[None]] | None = None
+) -> AsyncIOScheduler:
+    """`after_daily`: gọi sau khi cập nhật universe hằng ngày (vd đổi danh sách WebSocket)."""
     cfg = get_settings().data
     scheduler = AsyncIOScheduler(timezone="UTC")
     scheduler.add_job(
@@ -55,7 +61,7 @@ def create_scheduler(ex: Any) -> AsyncIOScheduler:
         "cron",
         hour=cfg.universe_refresh_utc.hour,
         minute=cfg.universe_refresh_utc.minute,
-        args=[ex],
+        args=[ex, after_daily],
         id="daily",
         max_instances=1,
         coalesce=True,

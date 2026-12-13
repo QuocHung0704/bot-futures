@@ -82,6 +82,8 @@ Schema DB: models ở `app/storage/models.py`, enum ở `app/storage/enums.py`; 
 
 Postgres trong compose map ra **cổng 5433** trên máy (5432 đã có PostgreSQL cài sẵn); Redis cổng 6379. Dùng `127.0.0.1` thay vì `localhost` (Windows thử IPv6 trước, mỗi kết nối chậm ~2s).
 
+Live (`python -m app`): `app/live/runner.py` ghép WebSocket (`app/data/stream.py`) → `MarketState` (`app/live/market.py`) → Position Monitor + Signal Engine (`app/signals/`). Vòng đời lệnh: `app/signals/lifecycle.py` dùng chung với `backtest/simulator.py` — sửa luật vào/ra lệnh ở đó để live và backtest luôn khớp.
+
 Ghi nến dùng COPY qua kết nối asyncpg gốc (`repositories._asyncpg_conn`); phải chạy một lệnh SQLAlchemy trước để mở transaction, nếu không COPY chạy autocommit.
 
 (Cập nhật mục này khi lệnh thực tế thay đổi.)
