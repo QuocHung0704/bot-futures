@@ -1,5 +1,6 @@
 """Ghép các thành phần chạy thật: WebSocket → MarketState → Signal Engine / Position Monitor."""
 
+import asyncio
 from datetime import datetime
 from typing import Any
 
@@ -8,6 +9,7 @@ from loguru import logger
 
 from app import runtime_settings
 from app.bot.formatter import price_decimals
+from app.charts.render import render_chart
 from app.config import Settings
 from app.data.exchange import create_exchange
 from app.data.stream import BinanceStream, ClosedKline
@@ -20,6 +22,7 @@ from app.signals.monitor import PositionMonitor
 from app.storage import repositories as repo
 from app.storage.db import session_scope
 from app.storage.enums import Timeframe
+from app.strategies.base import Levels
 
 
 class LiveApp:
@@ -65,6 +68,24 @@ class LiveApp:
             m = m[0] if isinstance(m, list) else m
             tick = (m.get("precision") or {}).get("price")
         return price_decimals(price, tick)
+
+    async def chart_png(
+        self, symbol: str, tf: Timeframe = Timeframe.H1, levels: Levels | None = None,
+        title: str | None = None,
+    ) -> bytes | None:  # fmt: skip
+        """Ảnh chart từ nến trong RAM (hoặc DB nếu cặp không được theo dõi)."""
+        if symbol in self.market.symbols():
+            candles = self.market.frames(symbol)[tf]
+        else:
+            async with session_scope() as s:
+                start = utcnow() - tf_delta(tf) * 400
+                candles = await repo.load_candles(s, symbol, tf, start=start)
+        if candles.empty:
+            return None
+        return await asyncio.to_thread(
+            render_chart, candles, title or f"{symbol} · {tf.value.upper()}",
+            self.settings.indicators.ema, levels,
+        )  # fmt: skip
 
     async def start(self) -> None:
         async with session_scope() as s:

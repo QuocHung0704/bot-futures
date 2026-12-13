@@ -59,10 +59,10 @@ Theo lộ trình SPEC §15. Tick `[x]` khi xong; giai đoạn sau chỉ bắt đ
 - [x] Signal Engine: nến đóng → chỉ báo → lọc → điểm → **lưu DB rồi mới gửi**
 - [x] State machine (`app/signals/`): bảng chuyển hợp lệ, ghi `signal_events`, test mọi chuyển
 - [x] Position Monitor: chạm entry/TP/SL theo mark price, hết hạn, tính `result_r` sau phí
-- [ ] Bot aiogram: chỉ phản hồi `TELEGRAM_ALLOWED_CHAT_ID`; /status /active /pause /resume /settings
-- [ ] Hàng đợi gửi có ưu tiên (~1 tin/giây), xử lý 429 `retry_after`, reply vào tin gốc
-- [ ] Formatter theo mẫu tin nhắn SPEC §11 (giờ VN)
-- [ ] Chart PNG (EMA, vùng entry, SL/TP, mức vô hiệu); /chart
+- [x] Bot aiogram: chỉ phản hồi `TELEGRAM_ALLOWED_CHAT_ID`; /status /active /pause /resume /settings
+- [x] Hàng đợi gửi có ưu tiên (~1 tin/giây), xử lý 429 `retry_after`, reply vào tin gốc
+- [x] Formatter theo mẫu tin nhắn SPEC §11 (giờ VN)
+- [x] Chart PNG (EMA, vùng entry, SL/TP, mức vô hiệu); /chart
 - [ ] Deploy Docker lên VPS Singapore/Tokyo; kiểm tra API Binance truy cập được từ VPS
 - [ ] **Cổng:** ≥ 100 tín hiệu, profit factor > 1.3, sát backtest — trước khi dùng tiền thật
 

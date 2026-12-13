@@ -23,6 +23,7 @@ dependencies = [
     "feedparser>=6.0",
     "tzdata>=2024.2",
     "websockets>=13",
+    "six>=1.16",
 ]
 
 [project.optional-dependencies]
