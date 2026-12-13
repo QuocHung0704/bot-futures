@@ -388,7 +388,8 @@ indicators:
   bb: {length: 20, std: 2.0}
   volume_sma: 20
   volume_zscore_window: 20
-  swing_fractal: 3
+  swing_fractal: 3             # swing chỉ được xác nhận sau 3 nến bên phải
+  fib_zone: [0.5, 0.618]
 filters:
   adx_min: {balanced: 20, high_winrate: 25}
   btc_max_against_1h_pct: 2.0
