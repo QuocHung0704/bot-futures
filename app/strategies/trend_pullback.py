@@ -181,16 +181,28 @@ def _merge_derivatives(ctx: pd.DataFrame, deriv: pd.DataFrame) -> pd.DataFrame:
 
 # --- Điều kiện setup (vector hoá) ----------------------------------------------
 def setup_mask(ctx: pd.DataFrame, side: Side, settings: Settings) -> pd.Series:
+    cfg = settings.strategies.trend_pullback
     s = side.value.lower()
-    trend = ctx[f"4h_trend_{s}"].fillna(False).astype(bool) & (ctx["4h_adx"] >= settings.adx_min)
-    pullback = ctx[f"1h_pb_ema_{s}"].fillna(False).astype(bool) | ctx[f"1h_pb_fib_{s}"].fillna(
-        False
-    ).astype(bool)
-    rsi_ok = ctx[f"1h_rsi_pb_{s}"].fillna(False).astype(bool) & ~ctx[f"1h_rsi_block_{s}"].fillna(
-        True
-    ).astype(bool)
-    trigger = ctx[f"trig_macd_{s}"] | ctx[f"trig_engulf_{s}"]
-    return trend & pullback & rsi_ok & trigger
+    sign = 1 if side is Side.LONG else -1
+
+    def b(col: str) -> pd.Series:
+        return ctx[col].fillna(False).astype(bool)
+
+    trend = b(f"4h_trend_{s}") & (ctx["4h_adx"] >= settings.adx_min)
+    ema_pb, fib_pb = b(f"1h_pb_ema_{s}"), b(f"1h_pb_fib_{s}")
+    pullback = (ema_pb & fib_pb) if cfg.require_ema_and_fib else (ema_pb | fib_pb)
+    rsi_ok = b(f"1h_rsi_pb_{s}") & ~ctx[f"1h_rsi_block_{s}"].fillna(True).astype(bool)
+    trigger = b(f"trig_macd_{s}")
+    if not cfg.macd_trigger_only:
+        trigger |= b(f"trig_engulf_{s}")
+    mask = trend & pullback & rsi_ok & trigger
+    if cfg.require_1d_trend:
+        mask &= b(f"1d_trend_{s}")
+    if cfg.require_btc_trend:
+        mask &= b(f"btc_4h_trend_{s}")
+    if cfg.require_reclaim_ema_fast:
+        mask &= sign * (ctx["close"] - ctx["1h_ema_fast"]) > 0
+    return mask
 
 
 def evaluate(
