@@ -75,6 +75,7 @@ uv run pytest -q                     # test marker `db` cần postgres đang ch�
 uv run ruff check . && uv run ruff format .
 uv run python -m backtest.run --setup trend_pullback --mode balanced   # universe point-in-time
 uv run python -m backtest.run --symbols BTCUSDT,ETHUSDT --ema 34,100,200 --slippage 0.1
+uv run python -m backtest.run --set sl.min_atr.balanced=1.5 --label minsl1.5   # ghi đè tham số bất kỳ
 ```
 
 Schema DB: models ở `app/storage/models.py`, enum ở `app/storage/enums.py`; migration viết tay (giá trị enum chép cứng trong migration). Khi đổi model phải thêm migration mới và kiểm tra bằng `uv run alembic check`. Hypertable tạo với `create_default_indexes => FALSE` (khoá chính ghép đã đủ, và để `alembic check` không báo lệch).
@@ -89,6 +90,7 @@ Ghi nến dùng COPY qua kết nối asyncpg gốc (`repositories._asyncpg_conn`
 
 - Làm theo lộ trình trong SPEC; giai đoạn sau chỉ bắt đầu khi giai đoạn trước qua cổng số liệu.
 - Danh sách việc: @docs/TASKS.md — tick `[x]` khi xong việc.
+- Mỗi lượt backtest có kết luận thì ghi vào `docs/BACKTEST_LOG.md` (cấu hình, bảng kết quả, kết luận).
 - Viết test cho: hàm chỉ báo (so với giá trị tham chiếu), bộ lọc và chấm điểm, mọi chuyển trạng thái của state machine, các detector phá cấu trúc.
 - Có type hints đầy đủ; ưu tiên hàm nhỏ, thuần.
 - Khi thay đổi luật giao dịch hay ngưỡng, cập nhật `docs/SPEC.md` trong cùng thay đổi.

@@ -45,7 +45,8 @@ def _bars(
     t = pd.date_range(start, periods=n, freq="15min").as_unit("ns").asi8
     full = np.full(n, ema)
     return Bars(t=t, open=arr[:, 0], high=arr[:, 1], low=arr[:, 2], close=arr[:, 3],
-                close_1h=arr[:, 3], ema_fast_1h=full, ema_mid_1h=full)  # fmt: skip
+                close_1h=arr[:, 3], ema_fast_1h=full, ema_mid_1h=full,
+                swing_low_15m=np.full(n, np.nan), swing_high_15m=np.full(n, np.nan))  # fmt: skip
 
 
 FLAT = (100.0, 100.3, 99.9, 100.1)
@@ -164,3 +165,25 @@ def test_walk_forward_split() -> None:
     df = _trades([1.0] * 10)
     parts = walk_forward_split(df, pd.Timestamp("2025-01-08", tz="UTC"))
     assert len(parts["in_sample"]) == 7 and len(parts["out_of_sample"]) == 3
+
+
+def test_cut_below_15m_swing_formed_after_entry() -> None:
+    # Swing low 99.5 (pivot ở nến 2, sau nến khớp 0) được xác nhận ở nến 2 + 3 = 5.
+    bars = _bars([FLAT] * 8 + [(100, 100.1, 99.2, 99.3)], ema=99.8)
+    sw = np.full(len(bars.t), np.nan)
+    sw[5:] = 99.5
+    bars.swing_low_15m = sw
+    bars.close_1h = np.full(len(bars.t), 100.5)  # nến 1H chưa phá EMA giữa → chỉ luật (a)
+    r = simulate_trade(_cand(), bars, _settings(), 0)
+    assert r.state == "CUT" and r.result_r == pytest.approx((99.3 - 100) / 2)
+
+
+def test_swing_before_entry_does_not_trigger_cut() -> None:
+    # Swing xác nhận ở nến 3 có pivot ở nến 0 = nến khớp → không dùng để cắt.
+    bars = _bars([FLAT] * 5 + [(100, 100.1, 99.2, 99.3)], ema=99.8)
+    sw = np.full(len(bars.t), np.nan)
+    sw[3:] = 99.9
+    bars.swing_low_15m = sw
+    bars.close_1h = np.full(len(bars.t), 100.5)
+    r = simulate_trade(_cand(), bars, _settings(), 0)
+    assert r.state == "ACTIVE"

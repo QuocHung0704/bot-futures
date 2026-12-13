@@ -115,6 +115,8 @@ def build_context(
     m15 = add_indicators(frames[Timeframe.M15], ind)
     ctx = m15[["open_time", "open", "high", "low", "close", "volume", "vol_sma", "macd_hist"]]
     ctx = ctx.copy()
+    # Swing 15m đã xác nhận (dùng cho luật cắt lệnh "đáy/đỉnh 15m gần nhất sau entry")
+    ctx["swing_low_15m"], ctx["swing_high_15m"] = m15["swing_low"], m15["swing_high"]
     hist, prev = m15["macd_hist"], m15["macd_hist"].shift(1)
     ctx["trig_macd_long"] = (hist > 0) & (prev <= 0)
     ctx["trig_macd_short"] = (hist < 0) & (prev >= 0)

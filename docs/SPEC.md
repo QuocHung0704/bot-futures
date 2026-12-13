@@ -416,6 +416,7 @@ filters:
   min_rr_tp2: {balanced: 2.0, high_winrate: 1.5}
   max_sl_atr: 3.0
   cooldown_hours: 4
+  max_cost_r: null              # loại lệnh có chi phí khứ hồi ước tính > N R (null = tắt)
 scoring:
   min_score: {balanced: 70, high_winrate: 80, chase: 75}
   grade_a_min: 80
@@ -435,7 +436,7 @@ entry:
   expiry_1h_candles: 4
 sl:
   buffer_atr: {balanced: 0.3, high_winrate: 0.5}
-  min_atr_high_winrate: 2.0
+  min_atr: {balanced: 0.0, high_winrate: 2.0}   # SL tối thiểu theo ATR(1H)
 tp:
   balanced: {tp1_r: 1.0, tp1_close: 0.4, tp2_r: 2.0, tp2_close: 0.3, tp3_r: 3.0}
   high_winrate: {tp1_r: 0.7, tp1_close: 0.5, tp2_r: 1.5}
@@ -491,7 +492,7 @@ timezone_display: Asia/Ho_Chi_Minh
 Quy ước mô phỏng (code: `backtest/simulator.py`):
 - LONG đặt mua giới hạn ở cận trên vùng entry: khớp khi low ≤ entry_high, giá khớp = min(open, entry_high). Nến khớp chỉ xét SL.
 - Mỗi nến xét SL trước, rồi TP1 → TP2 → TP3; SL dời hoà vốn có hiệu lực từ nến sau. Sau TP2 phần còn lại thoát khi nến 1H đóng qua EMA nhanh 1H.
-- Cắt lệnh khi phá cấu trúc (trước TP2): nến 15m đóng dưới đáy thấp nhất kể từ khi khớp và dưới EMA nhanh 1H; hoặc nến 1H đóng dưới EMA giữa 1H / dưới swing tạo setup. Chưa mô phỏng luật BTC phá đáy và tin vĩ mô.
+- Cắt lệnh khi phá cấu trúc (trước TP2): nến 15m đóng dưới đáy swing 15m gần nhất hình thành sau khi khớp (fractal đã xác nhận) và dưới EMA nhanh 1H; hoặc nến 1H đóng dưới EMA giữa 1H / dưới swing tạo setup. Chưa mô phỏng luật BTC phá đáy và tin vĩ mô.
 - Chi phí: phí taker 0.05% cho mọi lần khớp, trượt giá bất lợi mỗi chiều, funding giả định 0.01%/8h (không có lịch sử funding).
 - high_winrate: TP2 chốt 30% (SPEC không ghi; tỉ lệ 50/30/20), phần còn lại trailing.
 
