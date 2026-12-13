@@ -26,6 +26,7 @@ from backtest.simulator import Bars, TradeResult, simulate_trade
 
 TFS = (Timeframe.M15, Timeframe.H1, Timeframe.H4, Timeframe.D1)
 BTC = "BTCUSDT"
+DB_CONCURRENCY = 4  # số cặp nạp nến từ DB cùng lúc (pool mặc định 5 + 10 overflow)
 
 
 def _month(t: datetime) -> date:
@@ -123,28 +124,42 @@ async def run_backtest(
     rows: list[dict] = []
     loop = asyncio.get_running_loop()
     sem = asyncio.Semaphore(workers * 2)  # giới hạn số cặp nạp sẵn trong RAM
+    db_sem = asyncio.Semaphore(DB_CONCURRENCY)  # không vượt connection pool khi DB đang bận
     done = 0
+    failed: list[str] = []
 
     with ProcessPoolExecutor(max_workers=workers) as pool:
 
         async def one(sym: str) -> None:
             nonlocal done
             async with sem:
-                frames = btc_frames if sym == BTC else await _load_frames(sym, load_start)
-                if frames[Timeframe.M15].empty or frames[Timeframe.H4].empty:
-                    logger.warning("{}: thiếu nến intraday, bỏ qua", sym)
+                try:
+                    if sym == BTC:
+                        frames = btc_frames
+                    else:
+                        async with db_sem:
+                            frames = await _load_frames(sym, load_start)
+                    if frames[Timeframe.M15].empty or frames[Timeframe.H4].empty:
+                        logger.warning("{}: thiếu nến intraday, bỏ qua", sym)
+                        return
+                    months = allowed.get(sym, set()) if use_universe else None
+                    result = await loop.run_in_executor(
+                        pool, worker, sym, frames, btc_frames, settings, months,
+                        start_dt, end_dt, slippage,
+                    )  # fmt: skip
+                except Exception as e:  # noqa: BLE001 — một cặp lỗi không hỏng cả lượt
+                    failed.append(sym)
+                    logger.warning("{}: lỗi, bỏ qua ({}: {})", sym, type(e).__name__, e)
                     return
-                months = allowed.get(sym, set()) if use_universe else None
-                result = await loop.run_in_executor(
-                    pool, worker, sym, frames, btc_frames, settings, months,
-                    start_dt, end_dt, slippage,
-                )  # fmt: skip
                 rows.extend(result)
                 done += 1
                 if done % 25 == 0 or done == len(symbols):
                     logger.info("Đã xong {}/{} cặp, {} tín hiệu", done, len(symbols), len(rows))
 
         await asyncio.gather(*(one(sym) for sym in symbols))
+
+    if failed:
+        logger.warning("{} cặp lỗi bị bỏ qua: {}", len(failed), ", ".join(failed[:20]))
 
     trades = pd.DataFrame(rows)
     if not trades.empty:
