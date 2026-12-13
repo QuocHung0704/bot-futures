@@ -29,6 +29,9 @@ Công thức: `W_breakeven = (1 + cost) / (avg_win_R + 1)`.
 ## 2. Dữ liệu và khung thời gian
 
 - Sàn: **Binance USD-M** (ccxt `binanceusdm`). Lịch sử nến cho backtest tải bulk từ data.binance.vision.
+- Universe backtest **point-in-time** (tránh survivorship bias): tải nến 1D của mọi cặp USDT perpetual, kể cả đã delist; mỗi tháng M lấy top `top_n_by_volume` theo volume USDT trung bình/ngày trong `universe_window_days` (30) ngày **trước** ngày đầu tháng M, yêu cầu ≥ nửa cửa sổ có dữ liệu và volume ≥ `min_volume_24h_usd`. Lưu ở bảng `universe_snapshots`; backtest tháng M chỉ giao dịch các cặp trong snapshot tháng M. Nến 15m/1h/4h tải cho hợp các cặp từng vào top.
+- Bắt đầu lịch sử: `data.history_start` (2024-12-01); tải thêm warmup 7 tháng cho 1D (EMA200 1D) và 2 tháng cho 15m/1h/4h.
+- Thu OI/funding/mark price mỗi 5 phút cho universe live (bảng `derivatives_snapshots`) để tích luỹ dữ liệu phái sinh.
 - Universe: top 50–100 cặp USDT-M perpetual theo volume 24h, cập nhật mỗi ngày; loại cặp có volume 24h < `min_volume_24h_usd` hoặc spread > `max_spread_pct` (0.05%); tự loại cặp bị delist.
 - Khung: **1D** (lọc thêm ở chế độ high_winrate), **4H** (xu hướng), **1H** (setup), **15m** (trigger).
 - Dữ liệu: OHLCV qua WebSocket (cờ nến đã đóng), mark price, open interest và funding qua REST định kỳ, BTC luôn được theo dõi.
@@ -334,8 +337,17 @@ Nguyên tắc: hướng sự kiện (chạy khi nến đóng, không polling); l
 ```sql
 -- TimescaleDB hypertable
 candles(symbol text, timeframe text, open_time timestamptz,
-        open, high, low, close, volume numeric,
+        open, high, low, close, volume, quote_volume numeric,
         PRIMARY KEY (symbol, timeframe, open_time))
+
+-- Bảng phụ trợ
+symbols(symbol PK, exchange, base, quote, status, volume_24h_usd, spread_pct,
+        volume_rank, in_universe, excluded, listed_at, updated_at)
+universe_snapshots(month date, symbol text, rank int, avg_quote_volume_usd numeric,
+                   PRIMARY KEY (month, symbol))
+derivatives_snapshots(symbol, ts PK, mark_price, open_interest, open_interest_usd,
+                      funding_rate, next_funding_at)          -- TimescaleDB hypertable
+setup_status(setup, mode PK, enabled, paused_reason, rolling_n, rolling_expectancy_r)
 
 signals(id bigserial PK, symbol, side text, setup text, mode text,
         score int, grade text,

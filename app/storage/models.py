@@ -19,7 +19,7 @@ Cách đọc file này (cú pháp SQLAlchemy 2):
 """
 
 # --- Kiểu dữ liệu Python tương ứng với cột ---
-from datetime import datetime  # cột thời gian → datetime (luôn có timezone UTC)
+from datetime import date, datetime  # cột thời gian → datetime (luôn có timezone UTC)
 from decimal import Decimal  # cột NUMERIC → Decimal (tính giá chính xác, không lỗi float)
 from typing import Any  # dùng cho cột JSON (nội dung tuỳ ý)
 
@@ -29,6 +29,7 @@ from sqlalchemy import (
     BigInteger,  # số nguyên 64-bit (id tăng dần, message_id Telegram)
     Boolean,  # true/false
     CheckConstraint,  # ràng buộc CHECK: DB từ chối dữ liệu sai điều kiện
+    Date,  # ngày (không có giờ)
     DateTime,  # thời gian
     ForeignKey,  # khoá ngoại: liên kết sang bảng khác
     Index,  # index: tăng tốc truy vấn theo cột
@@ -89,6 +90,8 @@ class Candle(Base):
     low: Mapped[Decimal] = mapped_column(Numeric, nullable=False)  # giá thấp nhất
     close: Mapped[Decimal] = mapped_column(Numeric, nullable=False)  # giá đóng
     volume: Mapped[Decimal] = mapped_column(Numeric, nullable=False)  # khối lượng (đơn vị coin)
+    # Khối lượng quy USDT (giá × khối lượng); dùng xếp hạng universe theo volume.
+    quote_volume: Mapped[Decimal | None] = mapped_column(Numeric)
 
 
 # =============================================================================
@@ -122,6 +125,25 @@ class Symbol(Base):
     excluded: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     listed_at: Mapped[datetime | None] = mapped_column(TZ)  # ngày sàn niêm yết cặp
     updated_at: Mapped[datetime] = _now()  # lần cập nhật gần nhất
+
+
+# =============================================================================
+# universe_snapshots — top N coin của từng tháng (cho backtest)
+# =============================================================================
+class UniverseSnapshot(Base):
+    """Universe point-in-time: top N theo volume, tính từ dữ liệu TRƯỚC ngày đầu tháng.
+
+    Backtest tháng M chỉ giao dịch các coin có trong snapshot tháng M → tránh
+    survivorship bias (bỏ sót coin từng mạnh rồi sập / bị delist).
+    """
+
+    __tablename__ = "universe_snapshots"
+
+    month: Mapped[date] = mapped_column(Date, primary_key=True)  # ngày đầu tháng, vd 2025-03-01
+    symbol: Mapped[str] = mapped_column(Text, primary_key=True)
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)  # 1 = volume lớn nhất
+    # Volume trung bình/ngày (USDT) trong cửa sổ N ngày ngay trước tháng.
+    avg_quote_volume_usd: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
 
 
 # =============================================================================
