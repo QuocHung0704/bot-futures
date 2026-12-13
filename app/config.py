@@ -6,7 +6,7 @@ Ghi đè bằng biến môi trường / .env; tham số lồng nhau dùng `__`, 
     FILTERS__COOLDOWN_HOURS=6
 """
 
-from datetime import time
+from datetime import date, time
 from functools import lru_cache
 
 from pydantic import BaseModel, SecretStr
@@ -155,6 +155,18 @@ class StatsCfg(BaseModel):
     rolling_window: int = 30  # tự tạm dừng setup nếu expectancy trượt < 0
 
 
+class DataCfg(BaseModel):
+    """Thu thập dữ liệu: lịch sử cho backtest và job định kỳ."""
+
+    history_start: date = date(2024, 12, 1)  # đầu giai đoạn backtest
+    warmup_months_daily: int = 7  # tải 1D lùi thêm để EMA200 1D đủ dữ liệu
+    warmup_months_intraday: int = 2  # tải 15m/1h/4h lùi thêm (EMA200 4H ≈ 34 ngày)
+    universe_window_days: int = 30  # volume trung bình N ngày trước tháng để xếp hạng
+    download_concurrency: int = 8  # số file tải song song từ data.binance.vision
+    derivatives_interval_min: int = 5  # chu kỳ lấy OI/funding/mark price
+    universe_refresh_utc: time = time(0, 5)  # giờ UTC cập nhật universe + bù nến hằng ngày
+
+
 class CostsCfg(BaseModel):
     """Chi phí giao dịch (%), dùng cho backtest và tính result_r khi chạy thật."""
 
@@ -176,8 +188,8 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr = SecretStr("")
     telegram_allowed_chat_id: int | None = None
     exchange: str = "binanceusdm"
-    database_url: str = "postgresql+asyncpg://trendguard:trendguard@localhost:5433/trendguard"
-    redis_url: str = "redis://localhost:6379/0"
+    database_url: str = "postgresql+asyncpg://trendguard:trendguard@127.0.0.1:5433/trendguard"
+    redis_url: str = "redis://127.0.0.1:6379/0"
     sentry_dsn: str | None = None
     log_level: str = "INFO"
 
@@ -198,6 +210,7 @@ class Settings(BaseSettings):
     news: NewsCfg = NewsCfg()
     stats: StatsCfg = StatsCfg()
     costs: CostsCfg = CostsCfg()
+    data: DataCfg = DataCfg()
 
     # Giá trị theo chế độ hiện tại
     @property

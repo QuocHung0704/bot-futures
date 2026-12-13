@@ -14,6 +14,7 @@ EXPECTED_TABLES = {
     "news_events",
     "settings",
     "setup_status",
+    "universe_snapshots",
 }
 
 
