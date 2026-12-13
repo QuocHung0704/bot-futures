@@ -92,3 +92,20 @@ Kết luận:
 - Điểm số/hạng không dự báo được kết quả.
 - LONG kém hơn SHORT rõ rệt trong giai đoạn này (thị trường giảm) → phụ thuộc trạng thái thị trường.
 - Muốn winrate ≥ 55–60% ở TP ≥ 1R cần thay đổi bản chất setup/đặc trưng, không chỉ lọc thêm.
+
+## 2026-12-13 — Mô hình ML chấm xác suất +1R (walk-forward theo tháng)
+
+`python -m backtest.ml_score --data <setups.csv toàn universe>` — HistGradientBoosting (cây nông, điều chuẩn mạnh), mỗi tháng huấn luyện trên dữ liệu trước tháng đó (đệm 1 ngày), 19 tháng dự báo, 25.343 setup.
+
+| Chọn setup theo xác suất | Setup/tháng | Winrate +1R (toàn kỳ dự báo) | Winrate +1R (sau 2026-05-04) |
+| --- | --- | --- | --- |
+| Tất cả | 1.334 | 46.9% | 46.2% |
+| Top 50% | 667 | 50.8% | 49.9% |
+| Top 30% | 400 | 51.9% | 50.8% |
+| Top 10% | 133 | 50.5% | 48.0% |
+| Top 5% | 67 | 49.4% | 45.7% |
+
+- AUC 0.55 → đặc trưng hiện có gần như không dự báo được hướng. Mô hình tự tin quá mức ở nhóm xác suất cao (p TB 55–57% nhưng thực tế 46–50%).
+- Top 10% theo tháng dao động 37%–61% → không ổn định.
+- Đặc trưng quan trọng nhất: khoảng SL theo ATR (SL hẹp → +1R gần → dễ chạm) và hướng lệnh — không phải lợi thế dự báo thật.
+- Kết luận: với dữ liệu giá/khối lượng của setup này, trần winrate ở TP 1R ≈ 51–52%. Muốn cao hơn cần THÔNG TIN MỚI (OI/funding/thanh lý lịch sử, order book) hoặc setup khác về bản chất.

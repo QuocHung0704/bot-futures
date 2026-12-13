@@ -24,6 +24,7 @@ dependencies = [
     "tzdata>=2024.2",
     "websockets>=13",
     "six>=1.16",
+    "scikit-learn>=1.5",
 ]
 
 [project.optional-dependencies]
