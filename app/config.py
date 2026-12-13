@@ -68,6 +68,9 @@ class FiltersCfg(BaseModel):
     min_rr_tp2: ByModeFloat = ByModeFloat(balanced=2.0, high_winrate=1.5)
     max_sl_atr: float = 3.0
     cooldown_hours: float = 4
+    # Loại lệnh có chi phí ước tính khứ hồi (2 × phí taker + 2 × trượt giá) vượt ngưỡng này
+    # tính theo R. None = không lọc.
+    max_cost_r: float | None = None
 
 
 class MinScoreCfg(BaseModel):
@@ -148,7 +151,9 @@ class EntryCfg(BaseModel):
 
 class SlCfg(BaseModel):
     buffer_atr: ByModeFloat = ByModeFloat(balanced=0.3, high_winrate=0.5)
-    min_atr_high_winrate: float = 2.0
+    # Khoảng SL tối thiểu theo ATR(1H): nếu swing quá gần, nới SL ra mức này (R lớn hơn →
+    # chi phí theo R nhỏ hơn). balanced 0 = không áp dụng.
+    min_atr: ByModeFloat = ByModeFloat(balanced=0.0, high_winrate=2.0)
 
 
 class TpProfile(BaseModel):

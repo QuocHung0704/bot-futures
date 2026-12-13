@@ -10,7 +10,8 @@ Quy ước (SPEC §6–§8, §14):
   TP1 → TP2 → TP3. Sau TP1 dời SL về hoà vốn (high_winrate: hoà vốn + phí), có hiệu lực từ
   nến sau. Sau TP2, phần còn lại thoát khi nến 1H đóng qua EMA nhanh 1H (trailing).
 - Cắt lệnh khi phá cấu trúc (bật/tắt bằng backtest.structure_exits), trước TP2:
-  (a) nến 15m đóng dưới đáy thấp nhất kể từ khi khớp VÀ dưới EMA nhanh 1H;
+  (a) nến 15m đóng dưới đáy swing 15m gần nhất HÌNH THÀNH SAU khi khớp (fractal đã xác
+      nhận, pivot nằm sau nến khớp) VÀ dưới EMA nhanh 1H; chưa có swing nào thì chưa áp dụng;
   (b) nến 1H đóng dưới EMA giữa 1H hoặc dưới swing tạo setup.
   (SHORT đối xứng. Chưa mô phỏng luật BTC phá đáy và tin vĩ mô.)
 - Chi phí: phí taker cho mọi lần khớp, trượt giá bất lợi mỗi chiều, funding giả định
@@ -45,6 +46,8 @@ class Bars:
     close_1h: np.ndarray  # nến 1H đã đóng gần nhất
     ema_fast_1h: np.ndarray
     ema_mid_1h: np.ndarray
+    swing_low_15m: np.ndarray | None = None  # swing 15m đã xác nhận (ffill)
+    swing_high_15m: np.ndarray | None = None
 
     @classmethod
     def from_context(cls, ctx: pd.DataFrame) -> "Bars":
@@ -58,6 +61,8 @@ class Bars:
             close_1h=f("1h_close"),
             ema_fast_1h=f("1h_ema_fast"),
             ema_mid_1h=f("1h_ema_mid"),
+            swing_low_15m=f("swing_low_15m"),
+            swing_high_15m=f("swing_high_15m"),
         )
 
     def index_after(self, when: datetime) -> int:
@@ -156,7 +161,10 @@ def simulate_trade(
     stop = L.sl
     stage = 0  # 0: chưa TP1, 1: đã TP1, 2: đã TP2
     remaining = 1.0
-    extreme = None  # đáy thấp nhất (LONG) / đỉnh cao nhất (SHORT) kể từ khi khớp
+    # Đáy (LONG) / đỉnh (SHORT) swing 15m gần nhất có pivot nằm SAU nến khớp
+    swings = bars.swing_low_15m if s > 0 else bars.swing_high_15m
+    k = settings.indicators.swing_fractal
+    recent_swing = np.nan
     exit_idx = n - 1
 
     def close_part(frac: float, price: float) -> None:
@@ -178,8 +186,15 @@ def simulate_trade(
             exit_idx = i
             break
         if i == fill_idx:
-            extreme = adverse
             continue
+        # Swing mới xác nhận ở nến i có pivot tại i − k; chỉ tính nếu pivot sau nến khớp
+        if (
+            swings is not None
+            and i - k > fill_idx
+            and swings[i] == swings[i]
+            and (swings[i] != swings[i - 1])
+        ):
+            recent_swing = swings[i]
 
         # 2) Chốt lời theo bậc
         if stage == 0 and s * (favorable - L.tp1) >= 0:
@@ -211,7 +226,7 @@ def simulate_trade(
                 exit_idx = i
                 break
         elif settings.backtest.structure_exits:
-            below_low = s * (cl - extreme) < 0 and s * (cl - bars.ema_fast_1h[i]) < 0
+            below_low = s * (cl - recent_swing) < 0 and s * (cl - bars.ema_fast_1h[i]) < 0
             broke_1h = hour_close and (
                 s * (bars.close_1h[i] - bars.ema_mid_1h[i]) < 0
                 or s * (bars.close_1h[i] - L.structure_level) < 0
@@ -221,7 +236,6 @@ def simulate_trade(
                 res.state = SignalState.CUT.value
                 exit_idx = i
                 break
-        extreme = min(extreme, lo) if s > 0 else max(extreme, h)
     else:
         close_part(remaining, bars.close[n - 1])  # hết dữ liệu: đóng ở giá cuối, vẫn ACTIVE
 

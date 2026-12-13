@@ -48,10 +48,21 @@ def check_filters(
     if in_news_blackout:
         fails.append("trong khung giờ tin vĩ mô")
     # #6 R:R tới TP2 (khoảng cách SL ≤ max ATR đã kiểm ở compute_levels)
+    max_cost = settings.filters.max_cost_r
+    if max_cost is not None:
+        cost = estimated_cost_r(levels, settings)
+        if cost > max_cost:
+            fails.append(f"chi phí ước tính {cost:.2f}R > {max_cost}R")
     rr = reward_risk(levels, levels.tp2)
     if rr < settings.min_rr_tp2 - 1e-9:
         fails.append(f"R:R TP2 {rr:.2f} < {settings.min_rr_tp2:g}")
     return fails
+
+
+def estimated_cost_r(levels: Levels, settings: Settings) -> float:
+    """Chi phí khứ hồi ước tính theo R: (2 × phí taker + 2 × trượt giá)% × entry / 1R."""
+    pct = 2 * settings.costs.taker_pct + 2 * settings.costs.slippage_pct[0]
+    return pct / 100 * levels.entry_price / levels.risk
 
 
 def cooldown_ok(last_signal_time: datetime | None, now: datetime, settings: Settings) -> bool:

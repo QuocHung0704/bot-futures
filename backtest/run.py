@@ -7,6 +7,7 @@ Tuỳ chọn:
     --ema 34,100,200           kiểm tra độ bền (SPEC §14: EMA89 → EMA80/EMA100)
     --no-structure-exits       tắt cắt lệnh khi phá cấu trúc
     --workers 6                số tiến trình song song
+    --set sl.min_atr.balanced=1.5 --set filters.max_cost_r=0.1   ghi đè tham số bất kỳ
 Kết quả lưu ở backtest/results/<thời điểm>_<setup>_<mode>/ (trades.csv, summary.json).
 """
 
@@ -39,7 +40,28 @@ def build_settings(args: argparse.Namespace) -> Settings:
         update["indicators"] = base.indicators.model_copy(update={"ema": ema})
     if args.no_structure_exits:
         update["backtest"] = base.backtest.model_copy(update={"structure_exits": False})
-    return base.model_copy(update=update)
+    settings = base.model_copy(update=update)
+    return apply_overrides(settings, args.set or [])
+
+
+def apply_overrides(settings: Settings, items: list[str]) -> Settings:
+    """Ghi đè tham số theo đường dẫn chấm, vd "sl.min_atr.balanced=1.5" (giá trị dạng JSON)."""
+    if not items:
+        return settings
+    data = settings.model_dump()
+    for item in items:
+        key, _, raw = item.partition("=")
+        *path, last = key.strip().split(".")
+        node = data
+        for part in path:
+            node = node[part]
+        if last not in node:
+            raise SystemExit(f"Không có tham số {key}")
+        try:
+            node[last] = json.loads(raw)
+        except json.JSONDecodeError:
+            node[last] = raw
+    return Settings.model_validate(data)
 
 
 def _fmt(s: dict) -> str:
@@ -114,6 +136,8 @@ def main() -> None:
     p.add_argument("--slippage", type=float)
     p.add_argument("--ema", help="vd 34,100,200")
     p.add_argument("--no-structure-exits", action="store_true")
+    p.add_argument("--set", action="append", metavar="KEY=VALUE", help="ghi đè tham số")
+    p.add_argument("--label", default="", help="nhãn thêm vào tên thư mục kết quả")
     p.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     args = p.parse_args()
 
@@ -132,7 +156,8 @@ def main() -> None:
     trades = asyncio.run(go())
     summary = report(trades, settings, start, end)
 
-    out = RESULTS / f"{datetime.now():%Y%m%d-%H%M%S}_{args.setup}_{args.mode}"
+    label = f"_{args.label}" if args.label else ""
+    out = RESULTS / f"{datetime.now():%Y%m%d-%H%M%S}_{args.setup}_{args.mode}{label}"
     out.mkdir(parents=True, exist_ok=True)
     trades.to_csv(out / "trades.csv", index=False)
     meta = {

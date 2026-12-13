@@ -1,7 +1,7 @@
 """Tính entry / SL / TP / mức vô hiệu theo SPEC §6 (hàm thuần)."""
 
 from app.config import Settings
-from app.storage.enums import Mode, Side
+from app.storage.enums import Side
 from app.strategies.base import Levels
 
 
@@ -12,7 +12,7 @@ def compute_levels(
 
     - Vùng entry: entry ± zone_atr × ATR(1H).
     - SL: sau swing 1H gần nhất ± buffer × ATR (balanced 0.3, high_winrate 0.5);
-      high_winrate: SL tối thiểu 2 ATR; mọi chế độ: tối đa max_sl_atr (3) ATR → quá thì loại.
+      SL tối thiểu sl.min_atr ATR (high_winrate 2); tối đa max_sl_atr (3) ATR → quá thì loại.
     - TP theo bội số R của chế độ; mức vô hiệu = swing 1H tạo setup.
     """
     if atr <= 0 or swing != swing:  # NaN
@@ -23,11 +23,10 @@ def compute_levels(
 
     sl = swing - sign * settings.sl_buffer_atr * atr
     dist = abs(entry - sl)
-    if settings.mode is Mode.HIGH_WINRATE:
-        min_dist = settings.sl.min_atr_high_winrate * atr
-        if dist < min_dist:
-            dist = min_dist
-            sl = entry - sign * dist
+    min_dist = settings.sl.min_atr.get(settings.mode) * atr
+    if dist < min_dist:
+        dist = min_dist
+        sl = entry - sign * dist
     if dist > settings.filters.max_sl_atr * atr:
         return None, f"SL quá xa ({dist / atr:.2f} ATR > {settings.filters.max_sl_atr})"
 
