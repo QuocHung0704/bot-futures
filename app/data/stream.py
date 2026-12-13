@@ -37,6 +37,8 @@ class ClosedKline:
     close: float
     volume: float
     quote_volume: float
+    trade_count: float = float("nan")
+    taker_buy_volume: float = float("nan")
 
     def as_row(self) -> dict[str, Any]:
         return {
@@ -47,6 +49,8 @@ class ClosedKline:
             "close": self.close,
             "volume": self.volume,
             "quote_volume": self.quote_volume,
+            "trade_count": self.trade_count,
+            "taker_buy_volume": self.taker_buy_volume,
         }
 
 
@@ -70,6 +74,8 @@ def parse_message(raw: str | bytes) -> ClosedKline | dict[str, float] | None:
             close=float(k["c"]),
             volume=float(k["v"]),
             quote_volume=float(k["q"]),
+            trade_count=float(k.get("n", "nan")),
+            taker_buy_volume=float(k.get("V", "nan")),
         )
     return None
 

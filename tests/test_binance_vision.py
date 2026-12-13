@@ -40,11 +40,14 @@ def test_parse_zip_with_header() -> None:
         "close",
         "volume",
         "quote_volume",
+        "trade_count",
+        "taker_buy_volume",
     ]
     assert len(df) == 2
     assert df["open_time"].iloc[0] == pd.Timestamp("2024-12-01T00:00:00Z")
     assert df["close"].iloc[0] == 96403.2
     assert df["quote_volume"].iloc[0] == 405464385.148
+    assert df["trade_count"].iloc[0] == 79914 and df["taker_buy_volume"].iloc[0] == 2372.155
 
 
 def test_parse_zip_without_header() -> None:
@@ -141,3 +144,15 @@ async def test_get_with_retry_returns_404_without_retry(monkeypatch: pytest.Monk
 
 async def _no_sleep(_: float) -> None:
     return None
+
+
+def test_parse_funding() -> None:
+    from app.data.funding import parse_funding
+
+    rows = parse_funding([{"symbol": "BTCUSDT", "fundingTime": 1733011200000,
+                           "fundingRate": "0.00015901", "markPrice": "96462.19"},
+                          {"symbol": "X", "fundingTime": 1733040000000, "fundingRate": "-0.0001",
+                           "markPrice": ""}])  # fmt: skip
+    assert rows[0]["funding_time"].isoformat() == "2024-12-01T00:00:00+00:00"
+    assert rows[0]["funding_rate"] == 0.00015901 and rows[0]["mark_price"] == 96462.19
+    assert rows[1]["mark_price"] is None

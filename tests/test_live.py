@@ -62,15 +62,21 @@ def test_aggregate_matches_resample() -> None:
     m15 = pd.DataFrame({"open_time": t, "open": range(192), "high": [x + 2.0 for x in range(192)],
                         "low": [x - 1.0 for x in range(192)],
                         "close": [x + 0.5 for x in range(192)],
-                        "volume": 1.0, "quote_volume": 10.0})  # fmt: skip
+                        "volume": 1.0, "quote_volume": 10.0, "trade_count": 5.0,
+                        "taker_buy_volume": 0.6})  # fmt: skip
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum",
-           "quote_volume": "sum"}  # fmt: skip
+           "quote_volume": "sum", "trade_count": "sum", "taker_buy_volume": "sum"}  # fmt: skip
     for tf, rule in ((Timeframe.H1, "1h"), (Timeframe.H4, "4h"), (Timeframe.D1, "1D")):
         ref = m15.set_index("open_time").resample(rule).agg(agg).iloc[1]
         got = aggregate(m15, tf, ref.name)
         assert got is not None
         assert [got[c] for c in agg] == pytest.approx([ref[c] for c in agg])
     assert aggregate(m15.iloc[:-1], Timeframe.D1, pd.Timestamp("2025-01-02", tz="UTC")) is None
+    # Thiếu dòng tiền ở một nến 15m → nến khung lớn có dòng tiền NaN (không cộng thiếu)
+    gap = m15.copy()
+    gap.loc[5, "taker_buy_volume"] = float("nan")
+    got = aggregate(gap, Timeframe.H1, pd.Timestamp("2025-01-01T01:00Z"))
+    assert got is not None and got["taker_buy_volume"] != got["taker_buy_volume"]
 
 
 # --- State machine -----------------------------------------------------------

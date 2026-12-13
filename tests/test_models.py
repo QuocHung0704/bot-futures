@@ -15,6 +15,7 @@ EXPECTED_TABLES = {
     "settings",
     "setup_status",
     "universe_snapshots",
+    "funding_rates",
 }
 
 

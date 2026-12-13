@@ -14,7 +14,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.storage.enums import SymbolStatus, Timeframe
-from app.storage.models import Candle, DerivativesSnapshot, Symbol, UniverseSnapshot
+from app.storage.models import (
+    Candle,
+    DerivativesSnapshot,
+    FundingRate,
+    Symbol,
+    UniverseSnapshot,
+)
 
 _CANDLE_COLS = [
     "symbol",
@@ -26,7 +32,11 @@ _CANDLE_COLS = [
     "close",
     "volume",
     "quote_volume",
+    "trade_count",
+    "taker_buy_volume",
 ]
+DATA_COLS = _CANDLE_COLS[2:]  # open_time … taker_buy_volume
+FLOW_COLS = ("trade_count", "taker_buy_volume")
 
 
 def _py_records(df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -54,14 +64,16 @@ async def _asyncpg_conn(session: AsyncSession) -> Any:
 async def bulk_insert_candles(
     session: AsyncSession, df: pd.DataFrame, symbol: str, tf: Timeframe | str
 ) -> int:
-    """Ghi nhiều nến nhanh: COPY vào bảng tạm → INSERT ... ON CONFLICT DO NOTHING.
+    """Ghi nhiều nến nhanh: COPY vào bảng tạm → INSERT ... ON CONFLICT.
 
-    Nến đã có (cùng symbol, timeframe, open_time) được giữ nguyên → chạy lại không nhân đôi.
-    Trả về số nến mới thực sự được thêm.
+    Nến đã có (cùng symbol, timeframe, open_time) giữ nguyên giá → chạy lại không nhân đôi;
+    riêng cột dòng tiền (trade_count, taker_buy_volume) được ĐIỀN nếu đang trống (tải bổ sung).
+    Trả về số dòng thêm mới + được điền dòng tiền.
     """
     if df.empty:
         return 0
-    out = df[["open_time", "open", "high", "low", "close", "volume", "quote_volume"]].copy()
+    out = df.reindex(columns=DATA_COLS).copy()  # thiếu cột dòng tiền → NULL
+    out["trade_count"] = out["trade_count"].round().astype("Int64")
     out.insert(0, "timeframe", str(Timeframe(tf)))
     out.insert(0, "symbol", symbol)
     out["open_time"] = out["open_time"].dt.strftime("%Y-%m-%dT%H:%M:%S+00:00")
@@ -76,7 +88,9 @@ async def bulk_insert_candles(
     status = await conn.execute(
         f"INSERT INTO candles ({', '.join(_CANDLE_COLS)}) "
         f"SELECT {', '.join(_CANDLE_COLS)} FROM tmp_candles "
-        "ON CONFLICT DO NOTHING"
+        "ON CONFLICT (symbol, timeframe, open_time) DO UPDATE SET "
+        "taker_buy_volume = EXCLUDED.taker_buy_volume, trade_count = EXCLUDED.trade_count "
+        "WHERE candles.taker_buy_volume IS NULL AND EXCLUDED.taker_buy_volume IS NOT NULL"
     )
     await conn.execute("TRUNCATE tmp_candles")
     return int(status.split()[-1])  # "INSERT 0 <n>"
@@ -98,29 +112,36 @@ async def load_candles(
         Candle.close,
         Candle.volume,
         Candle.quote_volume,
+        Candle.trade_count,
+        Candle.taker_buy_volume,
     ).where(Candle.symbol == symbol, Candle.timeframe == str(Timeframe(tf)))
     if start is not None:
         q = q.where(Candle.open_time >= start)
     if end is not None:
         q = q.where(Candle.open_time < end)
     rows = (await session.execute(q.order_by(Candle.open_time))).all()
-    df = pd.DataFrame(rows, columns=[c for c in _CANDLE_COLS if c not in ("symbol", "timeframe")])
-    cols = ["open", "high", "low", "close", "volume", "quote_volume"]
+    df = pd.DataFrame(rows, columns=DATA_COLS)
+    cols = [c for c in DATA_COLS if c != "open_time"]
     df[cols] = df[cols].astype("float64")
     df["open_time"] = pd.to_datetime(df["open_time"], utc=True)
     return df
 
 
 async def candle_month_counts(
-    session: AsyncSession, symbol: str, tf: Timeframe | str
+    session: AsyncSession, symbol: str, tf: Timeframe | str, require_flow: bool = False
 ) -> dict[date, int]:
-    """Số nến theo từng tháng (UTC) — dùng để bỏ qua tháng đã tải đủ."""
+    """Số nến theo từng tháng (UTC) — dùng để bỏ qua tháng đã tải đủ.
+
+    `require_flow=True`: chỉ đếm nến đã có dữ liệu dòng tiền (để tải bổ sung).
+    """
     month = func.date_trunc("month", func.timezone("UTC", Candle.open_time))
     q = (
         select(month, func.count())
         .where(Candle.symbol == symbol, Candle.timeframe == str(Timeframe(tf)))
         .group_by(month)
     )
+    if require_flow:
+        q = q.where(Candle.taker_buy_volume.is_not(None))
     return {m.date(): n for m, n in (await session.execute(q)).all()}
 
 
@@ -217,3 +238,39 @@ async def load_universe_snapshots(session: AsyncSession) -> pd.DataFrame:
 async def insert_derivatives(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
     if rows:
         await session.execute(insert(DerivativesSnapshot).values(rows).on_conflict_do_nothing())
+
+
+# --- funding_rates -----------------------------------------------------------
+async def upsert_funding(session: AsyncSession, symbol: str, rows: list[dict[str, Any]]) -> int:
+    """Ghi lịch sử funding (bỏ qua kỳ đã có). rows: funding_time, funding_rate, mark_price."""
+    if not rows:
+        return 0
+    values = [{"symbol": symbol, **r} for r in rows]
+    total = 0
+    for i in range(0, len(values), 5000):  # giới hạn số tham số mỗi câu lệnh
+        res = await session.execute(
+            insert(FundingRate).values(values[i : i + 5000]).on_conflict_do_nothing()
+        )
+        total += res.rowcount or 0
+    return total
+
+
+async def last_funding_time(session: AsyncSession, symbol: str) -> datetime | None:
+    q = select(func.max(FundingRate.funding_time)).where(FundingRate.symbol == symbol)
+    return (await session.execute(q)).scalar()
+
+
+async def load_funding(
+    session: AsyncSession, symbol: str, start: datetime | None = None
+) -> pd.DataFrame:
+    """Funding theo thời gian: cột funding_time (UTC), funding_rate (float)."""
+    q = select(FundingRate.funding_time, FundingRate.funding_rate).where(
+        FundingRate.symbol == symbol
+    )
+    if start is not None:
+        q = q.where(FundingRate.funding_time >= start)
+    rows = (await session.execute(q.order_by(FundingRate.funding_time))).all()
+    df = pd.DataFrame(rows, columns=["funding_time", "funding_rate"])
+    df["funding_rate"] = df["funding_rate"].astype("float64")
+    df["funding_time"] = pd.to_datetime(df["funding_time"], utc=True)
+    return df

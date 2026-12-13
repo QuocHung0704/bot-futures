@@ -21,7 +21,8 @@ from app.storage.enums import Timeframe
 
 TF = Timeframe
 HIGHER = (TF.H1, TF.H4, TF.D1)
-COLS = ["open_time", "open", "high", "low", "close", "volume", "quote_volume"]
+COLS = ["open_time", "open", "high", "low", "close", "volume", "quote_volume", "trade_count",
+        "taker_buy_volume"]  # fmt: skip
 
 
 def aggregate(m15: pd.DataFrame, tf: Timeframe, period_start: pd.Timestamp) -> dict | None:
@@ -42,6 +43,9 @@ def aggregate(m15: pd.DataFrame, tf: Timeframe, period_start: pd.Timestamp) -> d
         "close": float(part["close"].iloc[-1]),
         "volume": float(part["volume"].sum()),
         "quote_volume": float(part["quote_volume"].sum()),
+        # min_count=len: thiếu dòng tiền ở bất kỳ nến 15m nào → NaN (không cộng thiếu)
+        "trade_count": float(part["trade_count"].sum(min_count=len(part))),
+        "taker_buy_volume": float(part["taker_buy_volume"].sum(min_count=len(part))),
     }
 
 

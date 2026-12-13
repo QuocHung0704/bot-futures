@@ -6,7 +6,7 @@ import ccxt.async_support as ccxt
 import pandas as pd
 
 from app.config import get_settings
-from app.data.binance_vision import normalize_open_time
+from app.data.binance_vision import CANDLE_COLUMNS, normalize_open_time
 from app.data.timeframes import drop_unclosed, tf_delta, utcnow
 from app.storage.enums import Timeframe
 
@@ -22,8 +22,8 @@ def create_exchange() -> ccxt.Exchange:
 def klines_to_df(rows: list[list]) -> pd.DataFrame:
     """Kline thô của Binance → DataFrame cùng định dạng với binance_vision.parse_kline_zip."""
     df = pd.DataFrame(
-        [[r[0], r[1], r[2], r[3], r[4], r[5], r[7]] for r in rows],
-        columns=["open_time", "open", "high", "low", "close", "volume", "quote_volume"],
+        [[r[0], r[1], r[2], r[3], r[4], r[5], r[7], r[8], r[9]] for r in rows],
+        columns=CANDLE_COLUMNS,
     )
     if df.empty:
         return normalize_open_time(df.astype({"open_time": "int64"}))

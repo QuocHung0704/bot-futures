@@ -73,12 +73,16 @@ async def download_symbol_tf(
     start: date,
     end: date,
     progress: Progress,
+    refresh_flow: bool = False,
 ) -> None:
-    """Tải các tháng còn thiếu của một symbol/khung trong [start, end]."""
+    """Tải các tháng còn thiếu của một symbol/khung trong [start, end].
+
+    `refresh_flow=True`: tháng "thiếu" = thiếu dữ liệu dòng tiền (tải lại để điền cột mới).
+    """
     async with sem:
         months = [m for m in await bv.list_months(client, symbol, tf) if start <= m <= end]
     async with session_scope() as s:
-        have = await repo.candle_month_counts(s, symbol, tf)
+        have = await repo.candle_month_counts(s, symbol, tf, require_flow=refresh_flow)
     todo = [m for m in months if have.get(m, 0) < expected_candles(m, tf) * COMPLETE_RATIO]
     progress.total += len(todo)
     for month in todo:
@@ -100,14 +104,18 @@ async def download_symbol_tf(
 
 
 async def download_many(
-    symbols: Iterable[str], tfs: Iterable[Timeframe], start: date, end: date
+    symbols: Iterable[str],
+    tfs: Iterable[Timeframe],
+    start: date,
+    end: date,
+    refresh_flow: bool = False,
 ) -> Progress:
     settings = get_settings()
     sem = asyncio.Semaphore(settings.data.download_concurrency)
     progress = Progress()
     async with _http_client() as client:
         tasks = [
-            download_symbol_tf(client, sem, sym, tf, start, end, progress)
+            download_symbol_tf(client, sem, sym, tf, start, end, progress, refresh_flow)
             for sym in symbols
             for tf in tfs
         ]

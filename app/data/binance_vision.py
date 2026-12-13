@@ -22,7 +22,10 @@ KLINES_PREFIX = "data/futures/um/monthly/klines/"
 _S3_NS = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
 _MONTH_RE = re.compile(r"-(\d{4})-(\d{2})\.zip$")
 
-CANDLE_COLUMNS = ["open_time", "open", "high", "low", "close", "volume", "quote_volume"]
+CANDLE_COLUMNS = [
+    "open_time", "open", "high", "low", "close", "volume", "quote_volume", "trade_count",
+    "taker_buy_volume",
+]  # fmt: skip
 
 
 # --- S3 listing --------------------------------------------------------------
@@ -133,7 +136,8 @@ async def download_month(
 
 
 def parse_kline_zip(data: bytes) -> pd.DataFrame:
-    """Đọc zip CSV kline → DataFrame [open_time(UTC), open, high, low, close, volume, quote_volume].
+    """Đọc zip CSV kline → DataFrame [open_time(UTC), OHLCV, quote_volume, trade_count,
+    taker_buy_volume].
 
     Tự nhận file có/không có dòng header; open_time có thể là mili giây hoặc micro giây.
     """
@@ -145,7 +149,7 @@ def parse_kline_zip(data: bytes) -> pd.DataFrame:
         io.BytesIO(raw),
         header=None,
         skiprows=1 if has_header else 0,
-        usecols=[0, 1, 2, 3, 4, 5, 7],
+        usecols=[0, 1, 2, 3, 4, 5, 7, 8, 9],
         names=CANDLE_COLUMNS,
         dtype={c: "float64" for c in CANDLE_COLUMNS[1:]} | {"open_time": "int64"},
     )

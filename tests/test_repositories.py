@@ -79,3 +79,22 @@ async def test_universe_snapshots_replace(db_session: AsyncSession) -> None:
     async with db_session.begin():
         out = await repo.load_universe_snapshots(db_session)
     assert list(out["symbol"]) == ["BTCUSDT"]
+
+
+async def test_flow_columns_are_filled_without_touching_prices(db_session: AsyncSession) -> None:
+    old = _candles(3)  # nến cũ chưa có dòng tiền
+    async with db_session.begin():
+        assert await repo.bulk_insert_candles(db_session, old, "BTCUSDT", "1h") == 3
+    new = _candles(3).assign(close=999.0, trade_count=[10.0, 11.0, 12.0],
+                             taker_buy_volume=[5.5, 6.0, 6.5])  # fmt: skip
+    async with db_session.begin():
+        assert await repo.bulk_insert_candles(db_session, new, "BTCUSDT", "1h") == 3
+        # chạy lại lần nữa: đã có dòng tiền → không cập nhật gì
+        assert await repo.bulk_insert_candles(db_session, new, "BTCUSDT", "1h") == 0
+    async with db_session.begin():
+        out = await repo.load_candles(db_session, "BTCUSDT", "1h")
+        flow = await repo.candle_month_counts(db_session, "BTCUSDT", "1h", require_flow=True)
+    assert list(out["close"]) == [100.75] * 3  # giá giữ nguyên
+    assert list(out["taker_buy_volume"]) == [5.5, 6.0, 6.5]
+    assert list(out["trade_count"]) == [10, 11, 12]
+    assert flow == {date(2025, 1, 1): 3}

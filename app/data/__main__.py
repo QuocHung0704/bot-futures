@@ -18,7 +18,8 @@ from app.config import get_settings
 from app.data import history
 from app.data.derivatives import snapshot_derivatives
 from app.data.exchange import create_exchange
-from app.data.timeframes import utcnow
+from app.data.funding import download_funding
+from app.data.timeframes import add_months, utcnow
 from app.data.universe import refresh_live_universe
 from app.log import setup_logging
 from app.storage import repositories as repo
@@ -53,14 +54,34 @@ async def cmd_universe(_: argparse.Namespace) -> None:
 async def cmd_history(args: argparse.Namespace) -> None:
     start = date.fromisoformat(args.start) if args.start else None
     symbols = _csv(args.symbols)
+    if args.refresh_flow and symbols is None:  # mọi cặp từng vào universe + BTC
+        async with session_scope() as s:
+            snap = await repo.load_universe_snapshots(s)
+        symbols = sorted(set(snap["symbol"]) | {history.BTC})
     if symbols is None:
         await history.run_full_history(start)
         return
     start = start or get_settings().data.history_start
     tfs = _tfs(args.tf)
-    progress = await history.download_many(symbols, tfs, start, utcnow().date())
+    if args.refresh_flow:
+        start = add_months(
+            date(start.year, start.month, 1), -get_settings().data.warmup_months_intraday
+        )
+    progress = await history.download_many(symbols, tfs, start, utcnow().date(), args.refresh_flow)
     await history.sync_tail(symbols, tfs)
     logger.info("Xong: +{} nến, {} lỗi", progress.inserted, len(progress.errors))
+
+
+async def cmd_funding(args: argparse.Namespace) -> None:
+    symbols = _csv(args.symbols)
+    if symbols is None:
+        async with session_scope() as s:
+            snap = await repo.load_universe_snapshots(s)
+        symbols = sorted(set(snap["symbol"]) | {history.BTC})
+    start = add_months(
+        get_settings().data.history_start, -get_settings().data.warmup_months_intraday
+    )
+    await download_funding(symbols, start)
 
 
 async def cmd_sync(args: argparse.Namespace) -> None:
@@ -99,7 +120,16 @@ def main() -> None:
     p.add_argument("--from", dest="start", help="YYYY-MM-DD (mặc định data.history_start)")
     p.add_argument("--symbols", help="danh sách cách nhau bởi dấu phẩy")
     p.add_argument("--tf", help="vd 15m,1h,4h,1d (mặc định: cả 4)")
+    p.add_argument(
+        "--refresh-flow",
+        action="store_true",
+        help="tải lại tháng còn thiếu dữ liệu dòng tiền (taker buy, số lệnh)",
+    )
     p.set_defaults(func=cmd_history)
+
+    p = sub.add_parser("funding")
+    p.add_argument("--symbols", help="mặc định: mọi cặp từng vào universe + BTC")
+    p.set_defaults(func=cmd_funding)
 
     p = sub.add_parser("sync")
     p.add_argument("--symbols")

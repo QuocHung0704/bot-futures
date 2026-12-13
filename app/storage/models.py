@@ -92,6 +92,9 @@ class Candle(Base):
     volume: Mapped[Decimal] = mapped_column(Numeric, nullable=False)  # khối lượng (đơn vị coin)
     # Khối lượng quy USDT (giá × khối lượng); dùng xếp hạng universe theo volume.
     quote_volume: Mapped[Decimal | None] = mapped_column(Numeric)
+    # Khối lượng mua chủ động (taker buy, đơn vị coin) — dòng tiền: bán = volume − mua.
+    taker_buy_volume: Mapped[Decimal | None] = mapped_column(Numeric)
+    trade_count: Mapped[int | None] = mapped_column(BigInteger)  # số lệnh khớp trong nến
 
 
 # =============================================================================
@@ -125,6 +128,20 @@ class Symbol(Base):
     excluded: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     listed_at: Mapped[datetime | None] = mapped_column(TZ)  # ngày sàn niêm yết cặp
     updated_at: Mapped[datetime] = _now()  # lần cập nhật gần nhất
+
+
+# =============================================================================
+# funding_rates — lịch sử funding (mỗi 8h) để làm đặc trưng backtest
+# =============================================================================
+class FundingRate(Base):
+    """Funding rate thực tế từng kỳ (REST /fapi/v1/fundingRate), dạng tỉ lệ (0.0001 = 0.01%)."""
+
+    __tablename__ = "funding_rates"
+
+    symbol: Mapped[str] = mapped_column(Text, primary_key=True)
+    funding_time: Mapped[datetime] = mapped_column(TZ, primary_key=True)
+    funding_rate: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
+    mark_price: Mapped[Decimal | None] = mapped_column(Numeric)
 
 
 # =============================================================================
